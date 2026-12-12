@@ -16,16 +16,19 @@ export default defineConfig({
         // The app shell, plus the pose model and wasm so a session works with
         // no network. Open the app once on wifi before the demo; after that
         // it runs offline.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
-        globPatterns: ["**/*.{js,css,html,svg,webmanifest,woff2}"],
+        globPatterns: ["**/*.{js,css,html,svg,webmanifest,woff2,glb}"],
         navigateFallback: "/index.html",
         runtimeCaching: [
           {
             urlPattern: /\/models\/.*\.glb$/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "motive-3d-models",
-              expiration: { maxEntries: 4, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              cacheName: "motive-3d-models-v5",
+              expiration: { maxEntries: 2, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {

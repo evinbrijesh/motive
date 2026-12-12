@@ -10,7 +10,7 @@ import { DemoFigure } from "./DemoFigure";
 // ============================================================================
 //  Motive Real-Life Sculpted Monochrome + Crimson-Red 3D Anatomy Engine
 //
-//  Loads /models/ecorche-rigged.glb (sculpted anatomical ecorché with 23-bone
+//  Loads /models/ecorche-hd-rigged.glb (sculpted anatomical ecorche with 23-bone
 //  Mixamo biped armature), renders the entire musculature in museum monochrome
 //  while highlighting the exact working & expected-soreness muscles in striated
 //  crimson red via a bind-pose vertex-position shader mask, paired with
@@ -21,26 +21,35 @@ import { DemoFigure } from "./DemoFigure";
 //  ~21s/rep at 0.5x ultra-slow speed).
 // ============================================================================
 
-const MODEL_URL = "/models/ecorche-rigged.glb";
+const MODEL_URL = "/models/ecorche-hd-rigged.glb";
 
 let cachedModelPromise: Promise<THREE.Group> | null = null;
 function loadEcorcheModel(): Promise<THREE.Group> {
   if (!cachedModelPromise) {
-    cachedModelPromise = new Promise((resolve, reject) => {
-      const loader = new GLTFLoader();
-      loader.load(
-        MODEL_URL,
-        (gltf) => {
-          gltf.scene.updateMatrixWorld(true);
-          resolve(gltf.scene);
-        },
-        undefined,
-        (err) => {
-          cachedModelPromise = null;
-          reject(err);
-        }
-      );
-    });
+    const attempt = (retriesLeft: number): Promise<THREE.Group> =>
+      new Promise((resolve, reject) => {
+        const loader = new GLTFLoader();
+        loader.load(
+          MODEL_URL,
+          (gltf) => {
+            gltf.scene.updateMatrixWorld(true);
+            resolve(gltf.scene);
+          },
+          undefined,
+          (err) => {
+            if (retriesLeft > 0) {
+              setTimeout(() => {
+                attempt(retriesLeft - 1).then(resolve, reject);
+              }, 1200);
+            } else {
+              console.error("[Motive Demo3D] Failed to load 3D model:", err);
+              cachedModelPromise = null;
+              reject(err);
+            }
+          }
+        );
+      });
+    cachedModelPromise = attempt(2);
   }
   return cachedModelPromise;
 }
@@ -54,14 +63,16 @@ export interface CycleState {
 }
 
 /**
- * Calm clinical physiotherapy repetition curve (Maheshwari Ch. 12 p.81):
- * Slow 3.6 s smoothstep lift -> gentle hold (2.6 s..holdSeconds) -> slow 3.6 s return -> 1.4 s rest.
+ * Calm, clearly visible clinical demo repetition curve (Maheshwari Ch. 12 p.81):
+ * Smooth 2.2 s lift -> crisp 1.4–1.8 s peak hold -> 2.2 s return -> 0.85 s monochrome rest
+ * (~6.8 s/rep at 1x, ~13.6 s/rep at 0.5x ultra-slow) so motion is obvious immediately
+ * without ever looking frozen during holds.
  */
 export function clinicalCycle(t: number, holdSeconds: number): CycleState {
-  const lift = 3.6;
-  const hold = Math.max(2.6, Math.min(5.0, holdSeconds));
-  const lower = 3.6;
-  const rest = 1.4;
+  const lift = 2.2;
+  const hold = holdSeconds >= 4 ? 1.8 : 1.4;
+  const lower = 2.2;
+  const rest = 0.85;
   const period = lift + hold + lower + rest;
   const u = ((t % period) + period) % period;
   if (u < lift) {
@@ -100,81 +111,81 @@ export const MOTION: Record<ExerciseId, MotionConfig> = {
     posture: "supine",
     joint: "ankle",
     focusPart: "Foot",
-    focusOffset: [0, -0.02, 0.04],
+    focusOffset: [0, 0.04, 0.02],
   },
   quad_set: {
     posture: "supine",
     joint: "knee",
     isometric: true,
     focusPart: "UpLeg",
-    focusOffset: [0, 0.14, 0.04],
+    focusOffset: [0, 0.12, 0.03],
   },
   isometric_adduction: {
     posture: "supine",
     joint: "hipAbd",
     isometric: true,
     focusPart: "UpLeg",
-    focusOffset: [-0.03, 0.12, 0.02],
+    focusOffset: [-0.02, 0.10, 0.04],
   },
   heel_slide: {
     posture: "supine",
     joint: "knee",
     focusPart: "Leg",
-    focusOffset: [0, 0.02, 0],
+    focusOffset: [0, 0.04, 0.02],
   },
   terminal_knee_extension: {
     posture: "supine",
     joint: "knee",
     focusPart: "Leg",
-    focusOffset: [0, -0.03, 0.02],
+    focusOffset: [0, 0.02, 0.02],
   },
   seated_knee_extension: {
     posture: "seated",
     joint: "knee",
     focusPart: "Leg",
-    focusOffset: [0, 0.02, 0.03],
+    focusOffset: [0, 0.06, 0.04],
   },
   sit_to_stand: {
     posture: "standing",
     joint: "sitToStand",
     focusPart: "UpLeg",
-    focusOffset: [0, 0.08, 0.03],
+    focusOffset: [0, 0.05, 0.02],
   },
   side_lying_hip_abduction: {
     posture: "side",
     joint: "hipAbd",
     focusPart: "UpLeg",
-    focusOffset: [0.03, 0.06, 0],
+    focusOffset: [0.02, 0.08, 0.02],
   },
   standing_hip_abduction: {
     posture: "standing",
     joint: "hipAbd",
     focusPart: "UpLeg",
-    focusOffset: [0.03, 0.06, 0],
+    focusOffset: [0.02, 0.04, 0],
   },
   heel_raise: {
     posture: "standing",
     joint: "ankle",
     focusPart: "Leg",
-    focusOffset: [0, 0.14, -0.02],
+    focusOffset: [0, 0.01, -0.02],
   },
   elbow_flexion: {
     posture: "standing",
     joint: "elbow",
-    focusPart: "ForeArm",
-    focusOffset: [0.02, -0.03, 0.02],
+    focusPart: "Arm",
+    focusOffset: [0.0, 0.09, 0.04],
   },
   shoulder_abduction: {
     posture: "standing",
     joint: "shoulderAbd",
     focusPart: "Arm",
-    focusOffset: [0, 0.03, 0],
+    focusOffset: [0, 0.06, 0],
   },
   wrist_extension: {
     posture: "seated",
     joint: "wrist",
     focusPart: "ForeArm",
-    focusOffset: [0, 0.09, 0],
+    focusOffset: [0, 0.08, 0.02],
   },
 };
 
@@ -198,18 +209,41 @@ interface ShaderUniforms {
 function createMonochromeRedMaterial(
   baseMat: THREE.MeshStandardMaterial,
   zones: RedZone[],
-  side: Side
-): { material: THREE.MeshStandardMaterial; uniforms: ShaderUniforms } {
-  const mat = baseMat.clone();
-  mat.roughness = 0.48;
-  mat.metalness = 0.08;
-  mat.side = THREE.FrontSide;
+  side: Side,
+  maxAnisotropy: number
+): { material: THREE.MeshPhysicalMaterial; uniforms: ShaderUniforms } {
+  // Upgrade to MeshPhysicalMaterial preserving the 4K H-Series PBR maps
+  // (7.1 MB normal map + albedo + metallic-roughness) with crisp studio relief.
+  const mat = new THREE.MeshPhysicalMaterial({
+    map: baseMat.map,
+    normalMap: baseMat.normalMap,
+    normalScale: new THREE.Vector2(2.15, 2.15),
+    roughnessMap: baseMat.roughnessMap,
+    metalnessMap: baseMat.metalnessMap,
+    roughness: 0.58,
+    metalness: 0.05,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.44,
+    sheen: 0.28,
+    sheenRoughness: 0.58,
+    sheenColor: new THREE.Color("#CBD5E1"),
+    envMapIntensity: 1.35,
+    side: THREE.FrontSide,
+  });
+
+  // Unlock maximum crispness on the embedded 4K normal, albedo & roughness maps
+  for (const tex of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap]) {
+    if (tex) {
+      tex.anisotropy = Math.min(16, Math.max(1, maxAnisotropy));
+      tex.needsUpdate = true;
+    }
+  }
 
   const z0 = zones[0] ?? { center: [0, -10, 0], radius: [0.01, 0.01, 0.01], weight: 0 };
   const z1 = zones[1] ?? { center: [0, -10, 0], radius: [0.01, 0.01, 0.01], weight: 0 };
 
   const uniforms: ShaderUniforms = {
-    uActivation: { value: 0.3 },
+    uActivation: { value: 0.0 },
     uPulse: { value: 0 },
     uSideSign: { value: side === "left" ? -1.0 : 1.0 },
     uZ0Center: { value: new THREE.Vector3(...z0.center) },
@@ -220,7 +254,7 @@ function createMonochromeRedMaterial(
     uZ1Weight: { value: z1.weight },
   };
 
-  mat.customProgramCacheKey = () => "motive-ecorche-mono-red-v2";
+  mat.customProgramCacheKey = () => "motive-ecorche-mono-red-v5-bulge";
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
 
@@ -228,12 +262,38 @@ function createMonochromeRedMaterial(
       .replace(
         "#include <common>",
         `#include <common>
-        varying vec3 vBindPos;`
+        varying vec3 vBindPos;
+        uniform float uActivation;
+        uniform float uPulse;
+        uniform float uSideSign;
+        uniform vec3 uZ0Center;
+        uniform vec3 uZ0Radius;
+        uniform float uZ0Weight;
+        uniform vec3 uZ1Center;
+        uniform vec3 uZ1Radius;
+        uniform float uZ1Weight;
+
+        float vMotiveZone(vec3 p, vec3 c, vec3 r, float w) {
+          if (w <= 0.001) return 0.0;
+          float zMid = -0.010;
+          vec3 pm = vec3(p.x, p.y, (p.z - zMid) * uSideSign + zMid);
+          vec3 d = (pm - c) / max(r, vec3(0.001));
+          return w * (1.0 - smoothstep(0.15, 1.15, dot(d, d)));
+        }`
       )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        vBindPos = position;`
+        vBindPos = position;
+        // Physical 3D muscle-belly swelling during contraction (makes isometric & active work visibly tense)
+        float vGate = smoothstep(0.10, 0.85, uActivation);
+        if (vGate > 0.001) {
+          float vm0 = vMotiveZone(position, uZ0Center, uZ0Radius, uZ0Weight);
+          float vm1 = vMotiveZone(position, uZ1Center, uZ1Radius, uZ1Weight);
+          float vMask = clamp(max(vm0, vm1), 0.0, 1.0);
+          float bulge = vMask * vGate * (0.0082 + 0.0014 * uPulse);
+          transformed += normalize(objectNormal) * bulge;
+        }`
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -251,44 +311,56 @@ function createMonochromeRedMaterial(
         uniform vec3 uZ1Radius;
         uniform float uZ1Weight;
 
-        float motiveZoneMask(vec3 p, vec3 c, vec3 r, float w) {
-          if (w <= 0.001) return 0.0;
-          vec3 pm = vec3(p.x, p.y, p.z * uSideSign);
-          vec3 d = (pm - c) / max(r, vec3(0.001));
+        float motiveMoveGate() {
+          // Pure monochrome at rest (uActivation <= 0.12); crimson appears ONLY as the movement is made
+          return smoothstep(0.12, 0.84, uActivation);
+        }
+
+        float motiveZoneMask(vec3 p, vec3 c, vec3 r, float w, float gate) {
+          if (w <= 0.001 || gate <= 0.001) return 0.0;
+          // Mirror around exact anatomical midline of ecorche-hd-rigged.glb (z = -0.010)
+          float zMid = -0.010;
+          vec3 pm = vec3(p.x, p.y, (p.z - zMid) * uSideSign + zMid);
+          // Progressive muscle-belly recruitment: expands smoothly from core belly as contraction deepens
+          vec3 activeRadius = max(r * mix(0.45, 1.0, gate), vec3(0.001));
+          vec3 d = (pm - c) / activeRadius;
           float dist2 = dot(d, d);
           // Ascending edges only (GLSL ES smoothstep is undefined when edge0 >= edge1)
-          return w * (1.0 - smoothstep(0.22, 1.25, dist2));
+          return w * (1.0 - smoothstep(0.20, 1.22, dist2));
         }`
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
         float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        // Sculpted museum monochrome: boost striation contrast while keeping silvery tendons bright
-        float sculpted = clamp((luma - 0.42) * 1.28 + 0.50, 0.10, 0.94);
-        vec3 monoColor = vec3(sculpted * 0.95, sculpted * 0.96, sculpted * 1.00);
+        // Deep anatomical cavity sculpting: darken muscle-bundle grooves, lift tendinous highlights
+        float contrast = clamp((luma - 0.48) * 1.62 + 0.52, 0.08, 0.96);
+        float cavity = mix(contrast * contrast * 1.15, contrast, 0.55);
+        float sculpted = clamp(cavity, 0.08, 0.96);
+        vec3 monoColor = vec3(sculpted * 0.93, sculpted * 0.95, sculpted * 1.00);
 
-        float m0 = motiveZoneMask(vBindPos, uZ0Center, uZ0Radius, uZ0Weight);
-        float m1 = motiveZoneMask(vBindPos, uZ1Center, uZ1Radius, uZ1Weight);
+        float moveGate = motiveMoveGate();
+        float m0 = motiveZoneMask(vBindPos, uZ0Center, uZ0Radius, uZ0Weight, moveGate);
+        float m1 = motiveZoneMask(vBindPos, uZ1Center, uZ1Radius, uZ1Weight, moveGate);
         float redMask = clamp(max(m0, m1), 0.0, 1.0);
 
         // Preserve dark muscle striation grooves inside the crimson highlight
-        float fiberShade = smoothstep(0.08, 0.92, sculpted);
-        float liveStrength = mix(0.38, 1.0, uActivation);
-        vec3 deepCrimson = vec3(0.26, 0.02, 0.03);
-        vec3 vividCrimson = vec3(0.96, 0.11, 0.15);
+        float fiberShade = smoothstep(0.06, 0.90, sculpted);
+        vec3 deepCrimson = vec3(0.22, 0.015, 0.025);
+        vec3 vividCrimson = vec3(0.98, 0.10, 0.14);
         vec3 redMuscle = mix(deepCrimson, vividCrimson, fiberShade);
 
-        diffuseColor.rgb = mix(monoColor, redMuscle, redMask * liveStrength);`
+        diffuseColor.rgb = mix(monoColor, redMuscle, redMask * moveGate);`
       )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-        float em0 = motiveZoneMask(vBindPos, uZ0Center, uZ0Radius, uZ0Weight);
-        float em1 = motiveZoneMask(vBindPos, uZ1Center, uZ1Radius, uZ1Weight);
+        float emGate = motiveMoveGate();
+        float em0 = motiveZoneMask(vBindPos, uZ0Center, uZ0Radius, uZ0Weight, emGate);
+        float em1 = motiveZoneMask(vBindPos, uZ1Center, uZ1Radius, uZ1Weight, emGate);
         float emMask = clamp(max(em0, em1), 0.0, 1.0);
-        float glow = emMask * (0.08 + 0.44 * uActivation + 0.08 * uPulse * uActivation);
-        totalEmissiveRadiance += vec3(0.92, 0.07, 0.09) * glow;`
+        float glow = emMask * emGate * (0.48 + 0.10 * uPulse);
+        totalEmissiveRadiance += vec3(0.94, 0.06, 0.08) * glow;`
       );
   };
 
@@ -297,63 +369,56 @@ function createMonochromeRedMaterial(
 }
 
 // Reusable scratch math objects (zero allocations inside useFrame)
-const _qDelta = new THREE.Quaternion();
-const _qExtra = new THREE.Quaternion();
-const _axisX = new THREE.Vector3(1, 0, 0);
-const _axisY = new THREE.Vector3(0, 1, 0);
-const _axisZ = new THREE.Vector3(0, 0, 1);
+const _qBody = new THREE.Quaternion();
+const _qStep = new THREE.Quaternion();
+const _qLocalDelta = new THREE.Quaternion();
+// Exact anatomical bind-pose body axes in ecorche-hd-rigged.glb raw space:
+// +X = Anterior (front), +Y = Superior (up), +Z = Anatomical Right
+const BODY_FRONT = new THREE.Vector3(1, 0, 0);
+const BODY_UP = new THREE.Vector3(0, 1, 0);
+const BODY_RIGHT = new THREE.Vector3(0, 0, 1);
 const _focusWorld = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 
-function applyLocalEuler(
-  bone: THREE.Object3D | undefined,
-  restQ: Map<string, THREE.Quaternion>,
-  rxDeg = 0,
-  ryDeg = 0,
-  rzDeg = 0
-) {
-  if (!bone) return;
-  const base = restQ.get(bone.name.replace(/:/g, ""));
-  if (!base) return;
-  bone.quaternion.copy(base);
-  const d = THREE.MathUtils.degToRad;
-  if (rxDeg) {
-    _qDelta.setFromAxisAngle(_axisX, d(rxDeg));
-    bone.quaternion.multiply(_qDelta);
-  }
-  if (ryDeg) {
-    _qExtra.setFromAxisAngle(_axisY, d(ryDeg));
-    bone.quaternion.multiply(_qExtra);
-  }
-  if (rzDeg) {
-    _qDelta.setFromAxisAngle(_axisZ, d(rzDeg));
-    bone.quaternion.multiply(_qDelta);
-  }
+interface BoneRestBasis {
+  localQ: THREE.Quaternion;
+  worldQ: THREE.Quaternion;
+  worldQInv: THREE.Quaternion;
 }
 
 /**
- * Forearm needs elbow flexion (Z) applied BEFORE axial pronation/supination (Y),
- * otherwise pronation rotates the elbow hinge axis sideways across the torso.
+ * Applies one or more rotations defined in the GLB's fixed anatomical T-pose body
+ * space (+X front, +Y up, +Z right) and converts them into the bone's exact local
+ * quaternion basis via `localQ * (worldQInv * qBody * worldQ)`.
+ *
+ * Steps compose extrinsically in array order (step[0] first, then step[1] around
+ * the fixed body axis: equivalently step[1] first then step[0] around the carried
+ * limb axis). This guarantees 100% identical anatomical motion on both Left and
+ * Right limbs regardless of Mixamo's mirrored per-bone local axes.
  */
-function applyForearmEuler(
+function setBodyRotations(
   bone: THREE.Object3D | undefined,
-  restQ: Map<string, THREE.Quaternion>,
-  elbowFlexDeg: number,
-  pronateDeg: number
+  restBasis: Map<string, BoneRestBasis>,
+  steps: ReadonlyArray<readonly [THREE.Vector3, number]>
 ) {
   if (!bone) return;
-  const base = restQ.get(bone.name.replace(/:/g, ""));
+  const base = restBasis.get(bone.name.replace(/:/g, ""));
   if (!base) return;
-  bone.quaternion.copy(base);
-  const d = THREE.MathUtils.degToRad;
-  if (elbowFlexDeg) {
-    _qDelta.setFromAxisAngle(_axisZ, d(elbowFlexDeg));
-    bone.quaternion.multiply(_qDelta);
+  _qBody.identity();
+  let any = false;
+  for (let i = 0; i < steps.length; i++) {
+    const deg = steps[i][1];
+    if (!deg) continue;
+    _qStep.setFromAxisAngle(steps[i][0], THREE.MathUtils.degToRad(deg));
+    _qBody.premultiply(_qStep);
+    any = true;
   }
-  if (pronateDeg) {
-    _qExtra.setFromAxisAngle(_axisY, d(pronateDeg));
-    bone.quaternion.multiply(_qExtra);
+  if (!any) {
+    bone.quaternion.copy(base.localQ);
+    return;
   }
+  _qLocalDelta.copy(base.worldQInv).multiply(_qBody).multiply(base.worldQ);
+  bone.quaternion.copy(base.localQ).multiply(_qLocalDelta);
 }
 
 /**
@@ -372,18 +437,43 @@ function ClinicalProps({
   activationRef: React.MutableRefObject<number>;
 }) {
   const pillowRef = useRef<THREE.Mesh>(null);
+  const quadTowelRef = useRef<THREE.Mesh>(null);
+  const quadArrowRef = useRef<THREE.Group>(null);
+  const addLeftArrowRef = useRef<THREE.Group>(null);
+  const addRightArrowRef = useRef<THREE.Group>(null);
   const sideSign = side === "left" ? -1 : 1;
 
   useFrame(() => {
+    const act = activationRef.current;
+    const arrowVis = THREE.MathUtils.smoothstep(act, 0.08, 0.35);
     if (pillowRef.current && exerciseId === "isometric_adduction") {
-      // Subtle pillow compression as inner thighs squeeze inward
-      const squash = 1 - 0.16 * activationRef.current;
-      pillowRef.current.scale.set(squash, 1 + 0.06 * activationRef.current, 1);
+      // Clear 35% ball compression as inner thighs squeeze inward
+      const squash = 1 - 0.35 * act;
+      pillowRef.current.scale.set(squash, 1 + 0.14 * act, 1 + 0.10 * act);
+    }
+    if (addLeftArrowRef.current && addRightArrowRef.current && exerciseId === "isometric_adduction") {
+      const push = 0.028 * act;
+      addLeftArrowRef.current.position.x = -0.145 + push;
+      addRightArrowRef.current.position.x = 0.145 - push;
+      addLeftArrowRef.current.scale.setScalar(arrowVis);
+      addRightArrowRef.current.scale.setScalar(arrowVis);
+      addLeftArrowRef.current.visible = arrowVis > 0.01;
+      addRightArrowRef.current.visible = arrowVis > 0.01;
+    }
+    if (quadTowelRef.current && exerciseId === "quad_set") {
+      // Folded towel under the knee visibly flattens as the quadriceps press the knee down
+      quadTowelRef.current.scale.set(1 + 0.12 * act, 1 - 0.42 * act, 1 + 0.08 * act);
+    }
+    if (quadArrowRef.current && exerciseId === "quad_set") {
+      // Animated downward-press cue hovering right above the active patella (appears only during contraction)
+      quadArrowRef.current.position.y = 0.088 - 0.036 * act;
+      quadArrowRef.current.scale.setScalar(arrowVis);
+      quadArrowRef.current.visible = arrowVis > 0.01;
     }
   });
 
   // Floor Y depends on posture so every scene sits cleanly on a solid plane
-  const floorY = posture === "supine" ? -0.105 : posture === "side" ? -0.175 : -0.495;
+  const floorY = posture === "supine" ? -0.132 : posture === "side" ? -0.176 : -0.495;
 
   return (
     <group>
@@ -399,16 +489,16 @@ function ClinicalProps({
 
       {/* Padded therapy mat for supine & side-lying exercises */}
       {(posture === "supine" || posture === "side") && (
-        <group position={[0, posture === "supine" ? -0.082 : -0.152, posture === "supine" ? 0.06 : 0.02]}>
+        <group position={[0, posture === "supine" ? -0.113 : -0.158, posture === "supine" ? 0.04 : 0.02]}>
           <mesh receiveShadow castShadow>
             <boxGeometry
-              args={posture === "side" ? [1.05, 0.036, 0.48] : [0.46, 0.036, 1.08]}
+              args={posture === "side" ? [1.08, 0.036, 0.48] : [0.50, 0.036, 1.12]}
             />
             <meshStandardMaterial color="#1D2432" roughness={0.86} metalness={0.04} />
           </mesh>
-          {/* Head pillow on the mat */}
+          {/* Head pillow on the mat (follows head X side for both Left & Right side-lying) */}
           <mesh
-            position={posture === "side" ? [0.34, 0.032, 0.01] : [0, 0.032, -0.34]}
+            position={posture === "side" ? [0.38 * sideSign, 0.034, 0.0] : [0, 0.034, -0.36]}
             receiveShadow
           >
             <boxGeometry args={posture === "side" ? [0.16, 0.035, 0.22] : [0.22, 0.035, 0.14]} />
@@ -420,34 +510,83 @@ function ClinicalProps({
       {/* Rolled towel / bolster beneath the knee for terminal knee extension */}
       {exerciseId === "terminal_knee_extension" && (
         <mesh
-          position={[-0.052 * sideSign, -0.025, 0.22]}
+          position={[-0.048 * sideSign, -0.053, 0.213]}
           rotation={[0, 0, Math.PI / 2]}
           castShadow
           receiveShadow
         >
-          <cylinderGeometry args={[0.04, 0.04, 0.18, 24]} />
+          <cylinderGeometry args={[0.042, 0.042, 0.18, 24]} />
           <meshStandardMaterial color="#2A3649" roughness={0.82} />
         </mesh>
       )}
 
-      {/* Squeeze pillow between knees for isometric hip adduction */}
+      {/* Compressible folded press-towel + animated downward press arrow for isometric Quad Set */}
+      {exerciseId === "quad_set" && (
+        <>
+          <mesh
+            ref={quadTowelRef}
+            position={[-0.048 * sideSign, -0.072, 0.213]}
+            rotation={[0, 0, Math.PI / 2]}
+            castShadow
+            receiveShadow
+          >
+            <cylinderGeometry args={[0.026, 0.026, 0.16, 20]} />
+            <meshStandardMaterial color="#3B4963" roughness={0.8} />
+          </mesh>
+          <group ref={quadArrowRef} position={[-0.078 * sideSign, 0.088, 0.213]} visible={false}>
+            <mesh position={[0, 0.022, 0]}>
+              <cylinderGeometry args={[0.006, 0.006, 0.042, 12]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, -0.006, 0]} rotation={[Math.PI, 0, 0]}>
+              <coneGeometry args={[0.017, 0.028, 16]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+          </group>
+        </>
+      )}
+
+      {/* Soft rounded therapy squeeze ball between knees for isometric hip adduction */}
       {exerciseId === "isometric_adduction" && (
-        <mesh
-          ref={pillowRef}
-          position={[0.0, 0.14, 0.20]}
-          castShadow
-          receiveShadow
-        >
-          <boxGeometry args={[0.095, 0.11, 0.13]} />
-          <meshStandardMaterial color="#334155" roughness={0.82} />
-        </mesh>
+        <>
+          <mesh
+            ref={pillowRef}
+            position={[0.0, 0.095, 0.155]}
+            castShadow
+            receiveShadow
+          >
+            <sphereGeometry args={[0.052, 24, 20]} />
+            <meshStandardMaterial color="#3B4963" roughness={0.74} metalness={0.08} />
+          </mesh>
+          {/* Inward squeeze cue arrows on outer knees (appear only during squeeze) */}
+          <group ref={addLeftArrowRef} position={[-0.145, 0.115, 0.155]} rotation={[0, 0, -Math.PI / 2]} visible={false}>
+            <mesh position={[0, -0.016, 0]}>
+              <cylinderGeometry args={[0.005, 0.005, 0.032, 12]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, 0.008, 0]}>
+              <coneGeometry args={[0.015, 0.024, 16]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+          </group>
+          <group ref={addRightArrowRef} position={[0.145, 0.115, 0.155]} rotation={[0, 0, Math.PI / 2]} visible={false}>
+            <mesh position={[0, -0.016, 0]}>
+              <cylinderGeometry args={[0.005, 0.005, 0.032, 12]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+            <mesh position={[0, 0.008, 0]}>
+              <coneGeometry args={[0.015, 0.024, 16]} />
+              <meshStandardMaterial color="#EF4444" emissive="#DC2626" emissiveIntensity={0.8} roughness={0.3} />
+            </mesh>
+          </group>
+        </>
       )}
 
       {/* Minimalist rehab chair for seated & sit-to-stand exercises */}
       {(posture === "seated" || exerciseId === "sit_to_stand") && (
-        <group position={[0, 0, -0.09]}>
+        <group position={[0, 0, exerciseId === "sit_to_stand" ? -0.22 : -0.09]}>
           {/* Seat cushion */}
-          <mesh position={[0, -0.265, 0.04]} castShadow receiveShadow>
+          <mesh position={[0, -0.268, 0.04]} castShadow receiveShadow>
             <boxGeometry args={[0.32, 0.032, 0.30]} />
             <meshStandardMaterial color="#232B3B" roughness={0.78} metalness={0.08} />
           </mesh>
@@ -471,17 +610,17 @@ function ClinicalProps({
         </group>
       )}
 
-      {/* Forearm support table for Colles' wrist extension */}
+      {/* Forearm support table for Colles' wrist extension (calibrated to seated forearm height y=-0.101, edge at wrist crease z=0.135) */}
       {exerciseId === "wrist_extension" && (
-        <group position={[-0.12 * sideSign, 0, 0.08]}>
-          {/* Table top ending right at the wrist crease (Z=0.185) so hand extends off edge */}
-          <mesh position={[0, 0.092, 0.0]} castShadow receiveShadow>
-            <boxGeometry args={[0.20, 0.022, 0.21]} />
+        <group position={[-0.108 * sideSign, 0, 0.055]}>
+          {/* Table top ending right at the wrist crease (Z=0.135) so hand extends cleanly off edge */}
+          <mesh position={[0, -0.112, 0.0]} castShadow receiveShadow>
+            <boxGeometry args={[0.18, 0.022, 0.16]} />
             <meshStandardMaterial color="#253041" roughness={0.72} metalness={0.1} />
           </mesh>
-          {/* Table support post */}
-          <mesh position={[0, -0.20, -0.05]} castShadow>
-            <cylinderGeometry args={[0.016, 0.018, 0.59, 14]} />
+          {/* Table support post down to floor (-0.495) */}
+          <mesh position={[0, -0.305, -0.02]} castShadow>
+            <cylinderGeometry args={[0.014, 0.016, 0.38, 14]} />
             <meshStandardMaterial color="#374151" roughness={0.45} metalness={0.45} />
           </mesh>
         </group>
@@ -507,15 +646,96 @@ function ClinicalProps({
 /**
  * Shared studio lighting for the monochrome + crimson anatomy stage.
  */
+/**
+ * Synthesizes a dark medical photography studio HDRI/PMREM environment map
+ * (overhead softbox + cool left/right rim strips + warm key bounce) so the
+ * MeshPhysicalMaterial and 4K normal map catch crisp specular muscle relief.
+ */
+function StudioEnvironment() {
+  const { gl, scene } = useThree();
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    pmrem.compileEquirectangularShader();
+
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color("#0B0F17");
+
+    const addPanel = (
+      pos: [number, number, number],
+      rot: [number, number, number],
+      size: [number, number],
+      color: string,
+      intensity: number
+    ) => {
+      const geo = new THREE.PlaneGeometry(size[0], size[1]);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(color).multiplyScalar(intensity),
+        side: THREE.DoubleSide,
+      });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(...pos);
+      m.rotation.set(...rot);
+      envScene.add(m);
+    };
+
+    // Overhead main studio softbox
+    addPanel([0, 4.5, 0.8], [Math.PI / 2, 0, 0], [4.5, 3.2], "#F8FAFC", 2.8);
+    // Front-right key strip
+    addPanel([3.8, 1.8, 3.2], [0, -Math.PI / 4, 0], [2.4, 4.0], "#FFFFFF", 2.4);
+    // Back-left crisp cool rim light strip (defines muscle silhouettes)
+    addPanel([-3.8, 1.4, -2.6], [0, (3 * Math.PI) / 4, 0], [1.8, 4.5], "#CFE0F5", 2.6);
+    // Back-right subtle rim accent
+    addPanel([3.4, 1.2, -3.2], [0, -(3 * Math.PI) / 4, 0], [1.6, 3.8], "#DCE7F5", 1.8);
+    // Soft floor bounce
+    addPanel([0, -3.2, 0], [-Math.PI / 2, 0, 0], [6.0, 6.0], "#334155", 0.55);
+
+    const rt = pmrem.fromScene(envScene, 0.035);
+    scene.environment = rt.texture;
+
+    return () => {
+      scene.environment = null;
+      rt.dispose();
+      pmrem.dispose();
+      envScene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+    };
+  }, [gl, scene]);
+
+  return null;
+}
+
 export function SceneLighting() {
   return (
     <>
       <color attach="background" args={["#0A0C0F"]} />
-      <ambientLight intensity={0.75} color="#EEF2F6" />
-      <hemisphereLight args={["#F8FAFC", "#1C212A", 0.95]} />
-      <directionalLight position={[1.8, 2.6, 2.2]} intensity={2.4} color="#FFFFFF" castShadow />
-      <directionalLight position={[-2.2, 1.4, -1.8]} intensity={1.15} color="#CBD5E1" />
-      <directionalLight position={[0.4, -1.6, 1.4]} intensity={0.45} color="#94A3B8" />
+      <StudioEnvironment />
+      <ambientLight intensity={0.32} color="#E2E8F0" />
+      <hemisphereLight args={["#F8FAFC", "#111827", 0.65]} />
+      <directionalLight
+        position={[1.8, 2.6, 2.2]}
+        intensity={2.4}
+        color="#FFFFFF"
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.015}
+        shadow-camera-left={-1.2}
+        shadow-camera-right={1.2}
+        shadow-camera-top={1.2}
+        shadow-camera-bottom={-1.2}
+        shadow-camera-near={0.5}
+        shadow-camera-far={7.5}
+      />
+      <directionalLight position={[-2.4, 1.6, -1.8]} intensity={1.45} color="#CBD5E1" />
+      <directionalLight position={[0.2, 0.9, -2.6]} intensity={0.95} color="#E2E8F0" />
+      <directionalLight position={[0.4, -1.5, 1.4]} intensity={0.35} color="#94A3B8" />
     </>
   );
 }
@@ -542,7 +762,7 @@ export function SculptedEcorcheRig({
   onReady: () => void;
   onError?: () => void;
 }) {
-  const { camera } = useThree();
+  const { camera, gl } = useThree();
   const wrapperRef = useRef<THREE.Group>(null);
   const elapsedRef = useRef(0);
   const camInitRef = useRef(false);
@@ -550,7 +770,7 @@ export function SculptedEcorcheRig({
 
   const [clonedScene, setClonedScene] = useState<THREE.Object3D | null>(null);
   const bonesRef = useRef<Record<string, THREE.Object3D>>({});
-  const restQRef = useRef<Map<string, THREE.Quaternion>>(new Map());
+  const restBasisRef = useRef<Map<string, BoneRestBasis>>(new Map());
   const uniformsRef = useRef<ShaderUniforms | null>(null);
 
   const anatomy = EXERCISE_ANATOMY[exercise.id];
@@ -570,20 +790,27 @@ export function SculptedEcorcheRig({
   // Load and clone GLB once per mount
   useEffect(() => {
     let alive = true;
-    let createdMat: THREE.MeshStandardMaterial | null = null;
+    let createdMat: THREE.MeshPhysicalMaterial | null = null;
 
     loadEcorcheModel()
       .then((template) => {
         if (!alive) return;
         const clone = SkeletonUtils.clone(template);
+        clone.updateMatrixWorld(true);
         const bones: Record<string, THREE.Object3D> = {};
-        const restQ = new Map<string, THREE.Quaternion>();
+        const restBasis = new Map<string, BoneRestBasis>();
 
         clone.traverse((obj) => {
           const key = obj.name.replace(/:/g, "");
           if ((obj as THREE.Bone).isBone || key.startsWith("mixamorig") || key === "Root") {
             bones[key] = obj;
-            restQ.set(key, obj.quaternion.clone());
+            const wq = new THREE.Quaternion();
+            obj.getWorldQuaternion(wq);
+            restBasis.set(key, {
+              localQ: obj.quaternion.clone(),
+              worldQ: wq.clone(),
+              worldQInv: wq.clone().invert(),
+            });
           }
           if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
             const mesh = obj as THREE.SkinnedMesh;
@@ -595,7 +822,8 @@ export function SculptedEcorcheRig({
               const { material, uniforms } = createMonochromeRedMaterial(
                 origMat,
                 anatomy.redZones,
-                exercise.side
+                exercise.side,
+                gl.capabilities.getMaxAnisotropy()
               );
               createdMat = material;
               uniformsRef.current = uniforms;
@@ -605,7 +833,7 @@ export function SculptedEcorcheRig({
         });
 
         bonesRef.current = bones;
-        restQRef.current = restQ;
+        restBasisRef.current = restBasis;
         setClonedScene(clone);
         onReady();
       })
@@ -665,24 +893,25 @@ export function SculptedEcorcheRig({
     const angle = rest + (target - rest) * s;
 
     const bones = bonesRef.current;
-    const rq = restQRef.current;
+    const rb = restBasisRef.current;
 
     // 1. Reset every bone cleanly to bind T-pose before applying posture & movement
     for (const [name, bone] of Object.entries(bones)) {
-      const q = rq.get(name);
-      if (q) bone.quaternion.copy(q);
+      const basis = rb.get(name);
+      if (basis) bone.quaternion.copy(basis.localQ);
     }
 
     // 2. Active vs Support side parameters (supports both left & right affected sides)
-    let actArmAbd = 6;
+    let actArmAbd = 10;
     let actArmFlex = 0;
-    let actElbowFlex = 10;
+    let actElbowFlex = 14;
     let actForearmPronate = 0;
     let actWristExt = 0;
 
-    let supArmAbd = 8;
+    let supArmAbd = 10;
     let supArmFlex = 0;
-    let supElbowFlex = 10;
+    let supElbowFlex = 14;
+    let supForearmPronate = 0;
 
     let actHipFlex = 0;
     let actHipAbd = 2;
@@ -702,12 +931,12 @@ export function SculptedEcorcheRig({
 
     // 3. Clinically grounded joint kinematics per exercise
     if (motion.joint === "elbow") {
-      actArmAbd = 8;
+      actArmAbd = 10;
       actArmFlex = 8;
       actElbowFlex = angle;
     } else if (motion.joint === "shoulderAbd") {
       actArmAbd = Math.max(8, angle);
-      actElbowFlex = 12;
+      actElbowFlex = 10;
     } else if (motion.joint === "wrist") {
       // Seated at support table, forearm horizontal & pronated palm-down, hand extends off edge
       actHipFlex = 88;
@@ -717,22 +946,27 @@ export function SculptedEcorcheRig({
       offsetY = -0.22;
       actArmAbd = 12;
       actArmFlex = 18;
-      actElbowFlex = 74;
-      actForearmPronate = -90;
-      actWristExt = angle; // dorsal extension 0 -> 45°
+      actElbowFlex = 72;
+      actForearmPronate = 180; // full anatomical pronation from supinated palm-up to palm-down on table
+      // Start from a natural relaxed -12° droop off the table edge -> crisp +48° dorsal extension
+      actWristExt = -12 + s * 60;
       supArmAbd = 14;
       supElbowFlex = 58;
     } else if (motion.isometric) {
       if (exercise.id === "quad_set") {
-        actKneeFlex = 7 * (1 - s);
-        actAnkleDorsi = 8 * s;
+        // Clearly visible press-down onto folded towel: slightly relaxed knee (16°) locks straight (0°)
+        // while toes pull firmly back toward the shin (+22°) and the quadriceps belly bulges in 3D
+        actHipFlex = 7 * (1 - s);
+        actKneeFlex = 16 * (1 - s);
+        actAnkleDorsi = -10 + 32 * s;
       } else if (exercise.id === "isometric_adduction") {
         actHipFlex = 36;
         supHipFlex = 36;
         actKneeFlex = 66;
         supKneeFlex = 66;
-        actHipAbd = 7 * (1 - s);
-        supHipAbd = 7 * (1 - s);
+        // Both knees visibly draw inward from 14° -> 1° to compress the therapy ball
+        actHipAbd = 1 + 13 * (1 - s);
+        supHipAbd = 1 + 13 * (1 - s);
       }
     } else if (motion.joint === "knee") {
       if (motion.posture === "seated") {
@@ -744,42 +978,47 @@ export function SculptedEcorcheRig({
         actAnkleDorsi = 6 * s;
         actArmAbd = 16;
         actElbowFlex = 58;
+        actForearmPronate = 150;
         supArmAbd = 16;
         supElbowFlex = 58;
+        supForearmPronate = 150;
       } else if (exercise.id === "heel_slide") {
         actKneeFlex = angle;
         actHipFlex = angle * 0.5;
         actAnkleDorsi = -4;
       } else {
-        // Terminal knee extension over bolster
-        actHipFlex = 16;
-        actKneeFlex = angle;
-        actAnkleDorsi = 10 * s;
+        // Terminal knee extension over bolster: clear 28° -> 0° arc lifting heel cleanly off mat
+        actHipFlex = 22;
+        actKneeFlex = 28 * (1 - s);
+        actAnkleDorsi = -6 + 20 * s;
       }
     } else if (motion.joint === "hipAbd") {
-      actHipAbd = angle;
+      // Clear coronal hip abduction lift (0° -> max(target, 32°)) so the lateral lift reads immediately
+      actHipAbd = Math.max(angle, 32 * s);
       if (motion.posture === "side") {
-        // Bottom arm tucked forward onto the mat; bottom leg slightly flexed for pelvic stability
+        // Bottom arm tucked cleanly up toward the pillow; bottom leg slightly flexed for pelvic stability
         supHipFlex = 16;
         supKneeFlex = 28;
-        supArmAbd = 35;
-        supArmFlex = 52;
+        supArmAbd = 112;
+        supArmFlex = 22;
         supElbowFlex = 70;
-        actArmAbd = 20;
-        actArmFlex = 18;
-        actElbowFlex = 42;
+        actArmAbd = 14;
+        actArmFlex = 26;
+        actElbowFlex = 56;
+        actForearmPronate = 140;
       }
     } else if (motion.joint === "ankle") {
       if (exercise.id === "ankle_pump") {
-        actAnkleDorsi = -16 + s * 36;
+        // Full unmistakable ankle pump arc: -28° plantarflexion -> +24° dorsiflexion
+        actAnkleDorsi = -28 + s * 52;
       } else {
         // Standing heel raise: toes stay planted while heel + whole body lift cleanly
-        const plantar = angle * 1.45;
+        const plantar = Math.max(angle * 2.4, 30 * s);
         actAnkleDorsi = -plantar;
         supAnkleDorsi = -plantar;
         actToeDorsi = plantar;
         supToeDorsi = plantar;
-        offsetY = 0.055 * Math.sin(THREE.MathUtils.degToRad(plantar));
+        offsetY = 0.082 * Math.sin(THREE.MathUtils.degToRad(plantar));
       }
     } else if (motion.joint === "sitToStand") {
       // Closed-chain sit-to-stand: feet remain planted on floor (-0.495) via trig hip height
@@ -806,13 +1045,13 @@ export function SculptedEcorcheRig({
     const rArmAbd = isLeft ? supArmAbd : actArmAbd;
     const rArmFlex = isLeft ? supArmFlex : actArmFlex;
     const rElbowFlex = isLeft ? supElbowFlex : actElbowFlex;
-    const rForearmPronate = isLeft ? 0 : actForearmPronate;
+    const rForearmPronate = isLeft ? supForearmPronate : actForearmPronate;
     const rWristExt = isLeft ? 0 : actWristExt;
 
     const lArmAbd = isLeft ? actArmAbd : supArmAbd;
     const lArmFlex = isLeft ? actArmFlex : supArmFlex;
     const lElbowFlex = isLeft ? actElbowFlex : supElbowFlex;
-    const lForearmPronate = isLeft ? -actForearmPronate : 0;
+    const lForearmPronate = isLeft ? actForearmPronate : supForearmPronate;
     const lWristExt = isLeft ? actWristExt : 0;
 
     const rHipFlex = isLeft ? supHipFlex : actHipFlex;
@@ -827,34 +1066,52 @@ export function SculptedEcorcheRig({
     const lAnkleDorsi = isLeft ? actAnkleDorsi : supAnkleDorsi;
     const lToeDorsi = isLeft ? actToeDorsi : supToeDorsi;
 
-    // 5. Write verified Mixamo local-axis rotations
-    //    RightArm: +X lowers, -Z flexes forward
-    applyLocalEuler(bones["mixamorigRightArm"], rq, 90 - rArmAbd, 0, -rArmFlex);
-    applyForearmEuler(bones["mixamorigRightForeArm"], rq, -rElbowFlex, rForearmPronate);
-    applyLocalEuler(bones["mixamorigRightHand"], rq, -rWristExt, 0, 0);
+    // 5. Write exact body-axis anatomical rotations (100% mirror-exact on Right & Left)
+    //    Right Upper Limb (sgn = +1)
+    setBodyRotations(bones["mixamorigRightArm"], rb, [
+      [BODY_FRONT, 90 - rArmAbd],
+      [BODY_RIGHT, rArmFlex],
+    ]);
+    setBodyRotations(bones["mixamorigRightForeArm"], rb, [
+      [BODY_RIGHT, rForearmPronate],
+      [BODY_UP, rElbowFlex],
+    ]);
+    setBodyRotations(bones["mixamorigRightHand"], rb, [[BODY_UP, -rWristExt]]);
 
-    //    LeftArm: +X lowers, +Z flexes forward
-    applyLocalEuler(bones["mixamorigLeftArm"], rq, 90 - lArmAbd, 0, lArmFlex);
-    applyForearmEuler(bones["mixamorigLeftForeArm"], rq, lElbowFlex, lForearmPronate);
-    applyLocalEuler(bones["mixamorigLeftHand"], rq, -lWristExt, 0, 0);
+    //    Left Upper Limb (sgn = -1)
+    setBodyRotations(bones["mixamorigLeftArm"], rb, [
+      [BODY_FRONT, -(90 - lArmAbd)],
+      [BODY_RIGHT, lArmFlex],
+    ]);
+    setBodyRotations(bones["mixamorigLeftForeArm"], rb, [
+      [BODY_RIGHT, lForearmPronate],
+      [BODY_UP, -lElbowFlex],
+    ]);
+    setBodyRotations(bones["mixamorigLeftHand"], rb, [[BODY_UP, lWristExt]]);
 
-    //    Spine forward trunk lean (+X tilts head forward toward +Z_scene)
+    //    Spine forward trunk lean (-BODY_RIGHT tilts +Y torso forward toward +X front)
     if (spineFlex) {
-      applyLocalEuler(bones["mixamorigSpine"], rq, spineFlex * 0.5, 0, 0);
-      applyLocalEuler(bones["mixamorigSpine1"], rq, spineFlex * 0.5, 0, 0);
+      setBodyRotations(bones["mixamorigSpine"], rb, [[BODY_RIGHT, -spineFlex * 0.5]]);
+      setBodyRotations(bones["mixamorigSpine1"], rb, [[BODY_RIGHT, -spineFlex * 0.5]]);
     }
 
-    //    RightLeg: +X hip flex, -Z hip abd, -X knee flex, +X ankle dorsiflexion
-    applyLocalEuler(bones["mixamorigRightUpLeg"], rq, rHipFlex, 0, -rHipAbd);
-    applyLocalEuler(bones["mixamorigRightLeg"], rq, -rKneeFlex, 0, 0);
-    applyLocalEuler(bones["mixamorigRightFoot"], rq, rAnkleDorsi, 0, 0);
-    applyLocalEuler(bones["mixamorigRightToeBase"], rq, rToeDorsi, 0, 0);
+    //    Right Lower Limb (sgn = +1)
+    setBodyRotations(bones["mixamorigRightUpLeg"], rb, [
+      [BODY_FRONT, -rHipAbd],
+      [BODY_RIGHT, rHipFlex],
+    ]);
+    setBodyRotations(bones["mixamorigRightLeg"], rb, [[BODY_RIGHT, -rKneeFlex]]);
+    setBodyRotations(bones["mixamorigRightFoot"], rb, [[BODY_RIGHT, rAnkleDorsi]]);
+    setBodyRotations(bones["mixamorigRightToeBase"], rb, [[BODY_RIGHT, rToeDorsi]]);
 
-    //    LeftLeg: +X hip flex, +Z hip abd, -X knee flex, +X ankle dorsiflexion
-    applyLocalEuler(bones["mixamorigLeftUpLeg"], rq, lHipFlex, 0, lHipAbd);
-    applyLocalEuler(bones["mixamorigLeftLeg"], rq, -lKneeFlex, 0, 0);
-    applyLocalEuler(bones["mixamorigLeftFoot"], rq, lAnkleDorsi, 0, 0);
-    applyLocalEuler(bones["mixamorigLeftToeBase"], rq, lToeDorsi, 0, 0);
+    //    Left Lower Limb (sgn = -1)
+    setBodyRotations(bones["mixamorigLeftUpLeg"], rb, [
+      [BODY_FRONT, lHipAbd],
+      [BODY_RIGHT, lHipFlex],
+    ]);
+    setBodyRotations(bones["mixamorigLeftLeg"], rb, [[BODY_RIGHT, -lKneeFlex]]);
+    setBodyRotations(bones["mixamorigLeftFoot"], rb, [[BODY_RIGHT, lAnkleDorsi]]);
+    setBodyRotations(bones["mixamorigLeftToeBase"], rb, [[BODY_RIGHT, lToeDorsi]]);
 
     // 6. Apply grounded wrapper translation (keeps feet on floor during sit-to-stand & heel raise)
     const wrapper = wrapperRef.current;
@@ -934,6 +1191,9 @@ class CanvasErrorBoundary extends Component<
   static getDerivedStateFromError() {
     return { hasError: true };
   }
+  componentDidCatch(error: unknown) {
+    console.error("[Motive Demo3D ErrorBoundary]", error);
+  }
   render() {
     if (this.state.hasError) return this.props.fallback;
     return this.props.children;
@@ -971,6 +1231,8 @@ export function Demo3D({
   const sideSign = exercise.side === "left" ? -1 : 1;
   const angleTextRef = useRef<HTMLSpanElement>(null);
   const phaseTextRef = useRef<HTMLSpanElement>(null);
+  const phaseDotRef = useRef<HTMLSpanElement>(null);
+  const muscleDotRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const pctRef = useRef<HTMLSpanElement>(null);
 
@@ -984,11 +1246,27 @@ export function Demo3D({
 
   const onHud = useMemo(
     () => (angle: number, activation: number, cyclePhase: CyclePhase) => {
+      const active = activation > 0.12;
+      const isIso = exercise.id === "quad_set" || exercise.id === "isometric_adduction";
       if (angleTextRef.current) {
-        angleTextRef.current.textContent = `${Math.round(angle)}° / ${exercise.angle.targetAngle}°`;
+        angleTextRef.current.textContent = isIso
+          ? exercise.id === "isometric_adduction"
+            ? lang === "ml"
+              ? `ഇറുക്കി പിടിക്കുക · ${exercise.angle.holdSeconds}s`
+              : `Squeeze · ${exercise.angle.holdSeconds}s`
+            : lang === "ml"
+            ? `അമർത്തി പിടിക്കുക · ${exercise.angle.holdSeconds}s`
+            : `Press & Hold · ${exercise.angle.holdSeconds}s`
+          : `${Math.round(angle)}° / ${exercise.angle.targetAngle}°`;
       }
       if (phaseTextRef.current) {
         phaseTextRef.current.textContent = PHASE_COPY[cyclePhase][lang];
+      }
+      if (phaseDotRef.current) {
+        phaseDotRef.current.style.backgroundColor = active ? "#E11D2E" : "#94A3B8";
+      }
+      if (muscleDotRef.current) {
+        muscleDotRef.current.style.backgroundColor = active ? "#E11D2E" : "#94A3B8";
       }
       if (barRef.current) {
         barRef.current.style.width = `${Math.round(activation * 100)}%`;
@@ -997,7 +1275,7 @@ export function Demo3D({
         pctRef.current.textContent = `${Math.round(activation * 100)}%`;
       }
     },
-    [exercise.angle.targetAngle, lang]
+    [exercise.id, exercise.angle.targetAngle, exercise.angle.holdSeconds, lang]
   );
 
   const resetOrbit = () => {
@@ -1086,7 +1364,7 @@ export function Demo3D({
       <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
         <div className="flex flex-col gap-1.5">
           <div className="inline-flex items-center gap-2 rounded-lg border border-white/15 bg-black/80 px-2.5 py-1.5 text-xs font-semibold text-white">
-            <span className="h-2 w-2 rounded-full bg-[#C81E1E]" aria-hidden="true" />
+            <span ref={phaseDotRef} className="h-2 w-2 rounded-full bg-[#94A3B8] transition-colors" aria-hidden="true" />
             <span ref={phaseTextRef}>{PHASE_COPY.lift[lang]}</span>
           </div>
           {!compact && (
@@ -1152,7 +1430,7 @@ export function Demo3D({
       <div className="pointer-events-none absolute inset-x-3 bottom-3 rounded-xl border border-white/15 bg-black/80 px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="flex min-w-0 items-center gap-2">
-            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#C81E1E]" aria-hidden="true" />
+            <span ref={muscleDotRef} className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#94A3B8] transition-colors" aria-hidden="true" />
             <span className="truncate font-semibold text-white">
               {anatomy.activeSummary[lang]}
             </span>
@@ -1161,7 +1439,15 @@ export function Demo3D({
             ref={angleTextRef}
             className="shrink-0 font-mono text-xs font-bold tabular-nums text-white"
           >
-            {exercise.angle.restAngle}° / {exercise.angle.targetAngle}°
+            {exercise.id === "quad_set" || exercise.id === "isometric_adduction"
+              ? exercise.id === "isometric_adduction"
+                ? lang === "ml"
+                  ? `ഇറുക്കി പിടിക്കുക · ${exercise.angle.holdSeconds}s`
+                  : `Squeeze · ${exercise.angle.holdSeconds}s`
+                : lang === "ml"
+                ? `അമർത്തി പിടിക്കുക · ${exercise.angle.holdSeconds}s`
+                : `Press & Hold · ${exercise.angle.holdSeconds}s`
+              : `${exercise.angle.restAngle}° / ${exercise.angle.targetAngle}°`}
           </span>
         </div>
 

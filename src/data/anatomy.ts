@@ -30,7 +30,7 @@ export type FocusRegion = "hip" | "knee" | "ankle" | "shoulder" | "elbow" | "wri
 export type RehabMode = "isometric" | "active_mobilisation" | "functional";
 
 /**
- * Ellipsoid highlight mask in ecorche-rigged.glb bind-pose coordinates:
+ * Ellipsoid highlight mask in ecorche-hd-rigged.glb bind-pose coordinates:
  * +X = anterior (front), +Y = superior (0 floor .. 1 top), +Z = right-lateral.
  */
 export interface RedZone {
@@ -112,7 +112,7 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       { center: [0.02, 0.145, 0.055], radius: [0.05, 0.11, 0.05], weight: 1.0 },
       { center: [-0.045, 0.16, 0.04], radius: [0.045, 0.09, 0.045], weight: 0.45 },
     ],
-    camera: { azimuth: -0.95, elevation: 0.22, distance: 0.52 },
+    camera: { azimuth: -0.95, elevation: 0.24, distance: 0.72 },
   },
 
   quad_set: {
@@ -151,10 +151,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 12 (p.81) & Ch. 20 (p.145–147)",
     },
     redZones: [
-      { center: [0.065, 0.375, 0.055], radius: [0.06, 0.13, 0.062], weight: 1.0 },
-      { center: [0.055, 0.285, 0.04], radius: [0.045, 0.055, 0.048], weight: 0.75 },
+      { center: [0.055, 0.405, 0.052], radius: [0.06, 0.125, 0.06], weight: 1.0 },
+      { center: [0.045, 0.305, 0.044], radius: [0.048, 0.055, 0.048], weight: 0.75 },
     ],
-    camera: { azimuth: -0.78, elevation: 0.32, distance: 0.62 },
+    camera: { azimuth: -0.78, elevation: 0.32, distance: 0.92 },
   },
 
   isometric_adduction: {
@@ -193,10 +193,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 12 (p.81) & Ch. 18 (p.129)",
     },
     redZones: [
-      { center: [0.008, 0.395, 0.018], radius: [0.052, 0.095, 0.028], weight: 1.0 },
-      { center: [0.008, 0.395, -0.028], radius: [0.052, 0.095, 0.028], weight: 0.85 },
+      { center: [0.020, 0.415, 0.022], radius: [0.062, 0.115, 0.042], weight: 1.0 },
+      { center: [0.020, 0.415, -0.042], radius: [0.062, 0.115, 0.042], weight: 0.92 },
     ],
-    camera: { azimuth: -0.25, elevation: 0.36, distance: 0.68 },
+    camera: { azimuth: -0.38, elevation: 0.48, distance: 0.94 },
   },
 
   heel_slide: {
@@ -235,10 +235,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 7 (p.51) & Ch. 20 (p.145–147)",
     },
     redZones: [
-      { center: [-0.04, 0.375, 0.05], radius: [0.055, 0.13, 0.058], weight: 1.0 },
-      { center: [0.06, 0.36, 0.055], radius: [0.048, 0.1, 0.05], weight: 0.45 },
+      { center: [-0.032, 0.405, 0.048], radius: [0.055, 0.125, 0.055], weight: 1.0 },
+      { center: [0.050, 0.390, 0.050], radius: [0.048, 0.10, 0.048], weight: 0.45 },
     ],
-    camera: { azimuth: -1.18, elevation: 0.24, distance: 0.72 },
+    camera: { azimuth: -1.12, elevation: 0.26, distance: 1.02 },
   },
 
   terminal_knee_extension: {
@@ -277,10 +277,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 20 (p.145–147, Fig. 20.1)",
     },
     redZones: [
-      { center: [0.06, 0.32, 0.045], radius: [0.052, 0.085, 0.055], weight: 1.0 },
-      { center: [0.065, 0.405, 0.055], radius: [0.055, 0.095, 0.058], weight: 0.72 },
+      { center: [0.052, 0.335, 0.048], radius: [0.052, 0.085, 0.052], weight: 1.0 },
+      { center: [0.055, 0.425, 0.052], radius: [0.055, 0.095, 0.055], weight: 0.72 },
     ],
-    camera: { azimuth: -0.82, elevation: 0.25, distance: 0.62 },
+    camera: { azimuth: -0.88, elevation: 0.28, distance: 0.92 },
   },
 
   seated_knee_extension: {
@@ -319,10 +319,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 12 (p.81) & Ch. 20 (p.145–147)",
     },
     redZones: [
-      { center: [0.068, 0.375, 0.055], radius: [0.06, 0.135, 0.062], weight: 1.0 },
-      { center: [0.025, 0.15, 0.055], radius: [0.042, 0.085, 0.042], weight: 0.4 },
+      { center: [0.055, 0.405, 0.052], radius: [0.06, 0.13, 0.058], weight: 1.0 },
+      { center: [0.026, 0.165, 0.042], radius: [0.042, 0.085, 0.042], weight: 0.4 },
     ],
-    camera: { azimuth: -1.08, elevation: 0.18, distance: 0.68 },
+    camera: { azimuth: -1.02, elevation: 0.20, distance: 0.98 },
   },
 
   sit_to_stand: {
@@ -361,10 +361,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 12 (p.81–82) & Ch. 18 (p.132)",
     },
     redZones: [
-      { center: [0.048, 0.385, 0.042], radius: [0.048, 0.115, 0.052], weight: 1.0 },
-      { center: [-0.045, 0.492, 0.044], radius: [0.048, 0.068, 0.05], weight: 0.92 },
+      { center: [0.050, 0.405, 0.050], radius: [0.052, 0.12, 0.052], weight: 1.0 },
+      { center: [-0.048, 0.515, 0.050], radius: [0.050, 0.072, 0.052], weight: 0.92 },
     ],
-    camera: { azimuth: -1.12, elevation: 0.16, distance: 0.95 },
+    camera: { azimuth: -1.05, elevation: 0.18, distance: 1.28 },
   },
 
   side_lying_hip_abduction: {
@@ -403,10 +403,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 7 (p.52) & Ch. 18 (p.129–134, Fig. 18.3)",
     },
     redZones: [
-      { center: [-0.008, 0.495, 0.072], radius: [0.052, 0.065, 0.042], weight: 1.0 },
-      { center: [0.015, 0.415, 0.078], radius: [0.046, 0.078, 0.04], weight: 0.55 },
+      { center: [-0.004, 0.535, 0.082], radius: [0.055, 0.070, 0.045], weight: 1.0 },
+      { center: [0.015, 0.435, 0.084], radius: [0.048, 0.080, 0.042], weight: 0.55 },
     ],
-    camera: { azimuth: -0.45, elevation: 0.3, distance: 0.78 },
+    camera: { azimuth: -0.40, elevation: 0.32, distance: 1.08 },
   },
 
   standing_hip_abduction: {
@@ -445,10 +445,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 18 (p.129–134)",
     },
     redZones: [
-      { center: [-0.008, 0.495, 0.072], radius: [0.052, 0.065, 0.042], weight: 1.0 },
-      { center: [-0.045, 0.488, 0.048], radius: [0.045, 0.062, 0.042], weight: 0.55 },
+      { center: [-0.004, 0.535, 0.082], radius: [0.055, 0.070, 0.045], weight: 1.0 },
+      { center: [-0.045, 0.515, 0.052], radius: [0.048, 0.065, 0.045], weight: 0.55 },
     ],
-    camera: { azimuth: -0.35, elevation: 0.14, distance: 0.78 },
+    camera: { azimuth: -0.35, elevation: 0.14, distance: 1.08 },
   },
 
   heel_raise: {
@@ -487,10 +487,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 21 (p.159–160)",
     },
     redZones: [
-      { center: [-0.048, 0.165, 0.042], radius: [0.055, 0.115, 0.052], weight: 1.0 },
-      { center: [-0.042, 0.065, 0.036], radius: [0.035, 0.055, 0.035], weight: 0.65 },
+      { center: [-0.038, 0.180, 0.042], radius: [0.052, 0.115, 0.050], weight: 1.0 },
+      { center: [-0.032, 0.072, 0.038], radius: [0.035, 0.055, 0.035], weight: 0.65 },
     ],
-    camera: { azimuth: -2.25, elevation: 0.18, distance: 0.56 },
+    camera: { azimuth: -2.35, elevation: 0.14, distance: 0.92 },
   },
 
   elbow_flexion: {
@@ -529,10 +529,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 7 (p.52) & Ch. 14 (p.96–105)",
     },
     redZones: [
-      { center: [-0.008, 0.768, 0.175], radius: [0.045, 0.045, 0.078], weight: 1.0 },
-      { center: [-0.022, 0.762, 0.275], radius: [0.038, 0.038, 0.055], weight: 0.58 },
+      { center: [0.004, 0.768, 0.168], radius: [0.045, 0.048, 0.078], weight: 1.0 },
+      { center: [-0.008, 0.756, 0.265], radius: [0.038, 0.038, 0.055], weight: 0.58 },
     ],
-    camera: { azimuth: -0.82, elevation: 0.16, distance: 0.52 },
+    camera: { azimuth: -0.78, elevation: 0.16, distance: 0.88 },
   },
 
   shoulder_abduction: {
@@ -571,10 +571,10 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 13 (p.87–93)",
     },
     redZones: [
-      { center: [0.008, 0.772, 0.132], radius: [0.058, 0.056, 0.068], weight: 1.0 },
-      { center: [-0.032, 0.768, 0.088], radius: [0.048, 0.048, 0.045], weight: 0.58 },
+      { center: [-0.012, 0.788, 0.118], radius: [0.056, 0.058, 0.068], weight: 1.0 },
+      { center: [-0.040, 0.782, 0.078], radius: [0.048, 0.048, 0.045], weight: 0.58 },
     ],
-    camera: { azimuth: -0.35, elevation: 0.16, distance: 0.54 },
+    camera: { azimuth: -0.35, elevation: 0.16, distance: 0.92 },
   },
 
   wrist_extension: {
@@ -613,9 +613,9 @@ export const EXERCISE_ANATOMY: Record<ExerciseId, ExerciseAnatomy> = {
       source: "Maheshwari 7th Ed., Ch. 15 (p.108–114)",
     },
     redZones: [
-      { center: [-0.04, 0.774, 0.315], radius: [0.035, 0.028, 0.082], weight: 1.0 },
-      { center: [-0.016, 0.768, 0.415], radius: [0.032, 0.025, 0.042], weight: 0.72 },
+      { center: [-0.042, 0.755, 0.298], radius: [0.038, 0.032, 0.078], weight: 1.0 },
+      { center: [-0.038, 0.755, 0.382], radius: [0.034, 0.028, 0.044], weight: 0.70 },
     ],
-    camera: { azimuth: -0.95, elevation: 0.26, distance: 0.44 },
+    camera: { azimuth: -0.92, elevation: 0.24, distance: 0.68 },
   },
 };
