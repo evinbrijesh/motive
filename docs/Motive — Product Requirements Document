@@ -1,0 +1,457 @@
+# Motive — Product Requirements Document
+
+**Version:** 0.1 (hackathon build) · **Date:** 12 December 2026 · **Event:** TechX CogniCraft 2026, Manus Fellow Event, Water Metro Edition
+
+---
+
+## 1. Product summary
+
+**Motive is a Malayalam-first mobile app that guides a patient through prescribed physiotherapy at home, checks each movement with the phone camera, and sends a short progress report back to the physiotherapist.**
+
+One line for the pitch: *Motive is the reason to move.*
+
+The product does not diagnose, prescribe, or treat. A physiotherapist sets the plan. Motive delivers it, measures it, and reports what actually happened.
+
+### The problem in one paragraph
+
+After a fracture or surgery, most recovery happens at home, alone, over weeks. In India there are about 0.6 physiotherapists per 10,000 people against a WHO minimum of 1.0, a home visit costs roughly ₹500 to ₹1,200, and six weeks of daily therapy costs more than many families earn in a month. Most patients leave hospital with a photocopied exercise sheet. Adherence to home exercise programmes is reported between 50% and 70% in musculoskeletal patients, and the patient's real question is not "what should I do" but "am I doing this right, or am I making it worse?"
+
+### What Motive does about it
+
+1. The physiotherapist sets exercises, targets, safe limits and milestones.
+2. The family sets up the patient once and places the phone once.
+3. The patient does a 10 to 15 minute session. Motive speaks Malayalam, shows the movement in 3D, tracks the body with the camera, counts reps and measures joint angles.
+4. The patient gets a verdict with numbers, not a pass or fail.
+5. Pain and symptoms are checked every session. Red flags stop the session and show a call card.
+6. A weekly one-page PDF goes to the physiotherapist on WhatsApp. They adjust a target; the next session follows.
+
+---
+
+## 2. Goals and non-goals
+
+| Goals (v0.1) | Non-goals (v0.1) |
+|---|---|
+| Prove that a phone camera can give a useful, honest check on a prescribed exercise | Diagnose conditions or read X-rays |
+| Prove that a 75-year-old Malayalam speaker can complete a session alone | Replace the physiotherapist |
+| Prove that a physiotherapist will read and act on the weekly report | Build a full clinical record system |
+| Ship a demo that runs offline on a low-end Android phone | Build accounts, multi-clinic dashboards, billing |
+
+**Success criterion for the event:** a judge can watch one session, understand one number, and see the report reach a physiotherapist.
+
+---
+
+## 3. Users
+
+### 3.1 Primary user: the patient
+
+| Attribute | Detail |
+|---|---|
+| Age | 65 to 85 |
+| Condition | 2 to 8 weeks after surgical treatment of a hip fracture (femoral neck or intertrochanteric). Later versions extend to knee, shoulder, wrist and spine |
+| Setting | Home, in Kerala. Bedroom or living room, with a chair and a walker |
+| Language | Malayalam. May read slowly or not at all |
+| Technology | Will not install apps, will not log in, may not own a smartphone |
+| Emotional state | In pain, afraid of falling, unsure whether effort is paying off |
+| What they want | To know they are doing it right, and to get back to normal |
+
+**Explicitly out of scope for v0.1:** patients who cannot stand with support, moderate or severe dementia, recent DVT, unhealed wound, or a weight-bearing instruction of "non-weight-bearing".
+
+### 3.2 Secondary user: the family operator
+
+Son or daughter, 25 to 45, owns an Android phone, visits daily or lives in the house. They do the setup, place the phone once, and share the report. They will not run the session every day; that is the whole point.
+
+### 3.3 Tertiary user: the physiotherapist
+
+Visits weekly or not at all. Sets the plan, reads the report, changes one target. Does not want another dashboard; wants a one-page summary on WhatsApp.
+
+### 3.4 Later user: the athlete
+
+Same engine, different protocol. After an ACL repair or a shoulder injury, an athlete trains daily with higher volume, measures range and symmetry, and cares about return-to-sport criteria rather than "can I get out of a chair". The engine, pose layer and reporting are unchanged; only the exercise library, targets and the person reading the report change.
+
+---
+
+## 4. User stories
+
+### Setup (family member)
+
+- As a son, I want to enter my mother's details in under five minutes, so that she never has to touch a form.
+- As a son, I want the app to tell me where to put the phone and confirm it can see her whole body, so that the session does not fail halfway.
+- As a son, I want to enter the physiotherapist's plan, or scan a code they gave me, so that the app never invents an exercise.
+
+### Session (patient)
+
+- As a patient, I want the app to speak to me in Malayalam, so that I do not have to read.
+- As a patient, I want to see the movement once before I do it, so that I know what to do with my body.
+- As a patient, I want to do one exercise at a time, so that I am not overwhelmed by a list.
+- As a patient, I want to be told "a little more bend" rather than "wrong", so that I keep trying.
+- As a patient, I want to say "vedana" and have the app stop and show me what just happened, so that I understand it.
+- As a patient, I want to know when the session is finished, so that I can stop and rest.
+
+### Safety
+
+- As a patient, if my pain is 7 or more, I want the session to stop and show me who to call, so that I do not push through something dangerous.
+- As a family member, I want the app to never give medical advice, so that I am not misled.
+
+### Reporting
+
+- As a physiotherapist, I want a one-page summary of what happened this week, so that I can change one thing at my next visit.
+- As a physiotherapist, I want to see which days were missed, so that I can ask why.
+- As a family member, I want to share the report on WhatsApp in one tap, so that I do not have to explain anything.
+
+### Future (athlete)
+
+- As an athlete, I want to see left-right symmetry and range over time, so that I know when I can return to sport.
+
+---
+
+## 5. Functional requirements
+
+### 5.1 Setup flow (family member, once)
+
+| ID | Requirement |
+|---|---|
+| S1 | Collect: patient name, age, injury side, surgery date, weight-bearing instruction, language |
+| S2 | Collect or import the plan: exercise list, order, target reps, target angles, hold time, safe hip limit |
+| S3 | Show a camera placement guide per exercise (side view or front view) |
+| S4 | Run a camera check: full body visible, skeleton overlay shown, retry if not |
+| S5 | Store everything locally; no account, no login |
+| S6 | Allow the plan to be edited later by the physiotherapist only |
+
+### 5.2 Session flow (patient, daily)
+
+| ID | Requirement |
+|---|---|
+| P1 | One large start button. Voice start optional ("thudangaam") |
+| P2 | One exercise per screen: name in Malayalam, 3D or 2D demonstration, "ready?" countdown |
+| P3 | Continuous single recording for the session, segmented per exercise |
+| P4 | Live skeleton overlay, joints coloured green inside the target range, amber outside |
+| P5 | Rep counting with hysteresis so one rep is not counted twice |
+| P6 | Joint angle measurement: flexion, extension, abduction |
+| P7 | Precaution guard: warn and stop the rep when hip flexion passes the safe limit |
+| P8 | One short Malayalam correction line per set, maximum one at a time |
+| P9 | Pain rating 0 to 10 after each exercise, with a symptom list |
+| P10 | Help button: press, speak or type, confirm what the app understood |
+| P11 | "Next" by tap or voice between exercises |
+| P12 | Visible finish screen after the prescribed number of exercises |
+| P13 | Session summary: exercises done, reps, best angle, pain |
+
+### 5.3 Verdict (per exercise)
+
+| ID | Requirement |
+|---|---|
+| V1 | Show within 3 seconds of the set ending |
+| V2 | Report reps completed against target |
+| V3 | Report peak angle against target |
+| V4 | Report tempo, where relevant |
+| V5 | Name the single most important thing to fix |
+| V6 | Never use the words "wrong", "failed" or "bad" |
+| V7 | Never state a cause of pain |
+
+Example output: **"8 of 10 done. Bend 55°, target 60°. Speed good."**
+
+### 5.4 Help button (three branches)
+
+| Branch | Trigger examples | Behaviour |
+|---|---|---|
+| App problem | "phone fell", "can't see", "not counting" | Show a fix, offer a camera retry, restart the set |
+| Exercise difficulty | "too hard", "can't do more", "want to stop" | Skip the exercise, log the reason, offer an easier variant if the plan has one |
+| Body symptom | pain, swelling, dizziness, chest pain, numbness, fever | Stop the session, show the call card, flag it in the report. No explanation, no reassurance, no advice |
+
+**Rule: the assistant may advise about the app and the session, never about the body.**
+
+### 5.5 Safety and escalation
+
+| ID | Requirement |
+|---|---|
+| E1 | Pain 7 or above stops the session immediately |
+| E2 | Any of: chest pain, breathlessness, new swelling, calf pain, dizziness, fever, numbness triggers the stop card |
+| E3 | The stop card shows the physiotherapist and hospital numbers and one instruction: call today |
+| E4 | Every stop is logged with time, exercise and reported symptom |
+| E5 | The app never suggests an exercise, a dose, a diagnosis or a prognosis |
+| E6 | If pose confidence is low for more than 5 seconds, pause and ask to adjust the camera rather than guess |
+
+### 5.6 Reporting
+
+| ID | Requirement |
+|---|---|
+| R1 | Generate a one-page PDF: sessions completed, days missed, reps vs target, peak angle trend, pain trend, safety stops, flags |
+| R2 | Flags in plain language: "not improving", "pain rising", "stopped on day 3" |
+| R3 | Share via Web Share API to WhatsApp |
+| R4 | One improvement and one home activity for the family |
+| R5 | No diagnosis, no clinical score, no risk prediction |
+
+### 5.7 Physiotherapist view (minimal)
+
+| ID | Requirement |
+|---|---|
+| T1 | Screen showing the patient, the plan, and the last report |
+| T2 | Edit target reps, target angle, hold time, safe limit |
+| T3 | Change one milestone at a time, with an audit line of who changed what |
+| T4 | No login required for the demo; a PIN gate is acceptable |
+
+---
+
+## 6. Exercise library (v0.1)
+
+All exercises are performed at the bedside or beside a chair. Targets and limits are set by the physiotherapist; the values below are defaults.
+
+| # | Exercise | Movement | View | Measured | Faults detected |
+|---|---|---|---|---|---|
+| 1 | Ankle pump | Ankle flexion/extension | Side | Reps, tempo | Too few reps, too fast |
+| 2 | Quad set | Knee extension, isometric | Side | Knee stability | Knee moves more than 5°, hold under 3s |
+| 3 | Isometric adduction (pillow) | Safe adduction | Front | Hold time | Hold under 5s, visible leg crossing |
+| 4 | Heel slide | Hip and knee flexion | Side | Peak knee angle | Range short of target, past safe limit, tempo |
+| 5 | Terminal knee extension | Knee extension | Side | End range | Not reaching straight, quick release |
+| 6 | Seated knee extension | Knee extension | Side | Peak angle, hold | Short of straight, hold under 3s |
+| 7 | Sit to stand | Hip and knee flexion to extension | Side | Depth, trunk lean | Trunk lean over 30°, push-off from arms, too fast |
+| 8 | Side-lying hip abduction | Hip abduction | Front | Peak angle, trunk | Range short, trunk rolling back |
+| 9 | Standing hip abduction | Hip abduction | Front | Peak angle, trunk | Trunk lean, leg swinging |
+| 10 | Heel raise | Ankle extension | Side | Height, sway | Partial range, sway over threshold |
+
+**Built properly for v0.1:** heel slide, seated knee extension, side-lying hip abduction. The rest are guided and counted.
+
+**Safe hip limits:** default 90° flexion; no crossing the midline; no internal rotation. All three are configurable, because they depend on the surgical approach.
+
+---
+
+## 7. Non-functional requirements
+
+| Area | Requirement |
+|---|---|
+| Device | Android 9+, 3 GB RAM, Chrome. Tested on a low-end phone |
+| Performance | Pose inference at 15 fps minimum at 640×480; verdict within 3 seconds |
+| Offline | The full session works with no network. Only sharing needs connectivity |
+| Accessibility | Text ≥ 20 sp, touch targets ≥ 56 px, contrast ≥ 4.5:1, no colour-only meaning, works with TalkBack, adjustable text |
+| Language | Malayalam default, English available. All strings externalised |
+| Privacy | Video and landmarks stay on the device; clips deleted after processing; no accounts; no analytics on health data |
+| Data protection | Design follows data-minimisation principles of the DPDP Act 2023; no health data leaves the phone unless the family shares the report |
+| Reliability | Session state survives a page refresh; a dropped frame never ends the session |
+
+---
+
+## 8. System architecture
+
+![Motive system architecture](https://private-us-east-1.manuscdn.com/sessionFile/hdNCHEKNNtCm1vXPdHxy1i/sandbox/EjiYvNTgVgrhKVekqit2A0-images_1797084009185_na1fn_L2hvbWUvdWJ1bnR1L3N0aGlyYV9hcmNoaXRlY3R1cmU.png?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9wcml2YXRlLXVzLWVhc3QtMS5tYW51c2Nkbi5jb20vc2Vzc2lvbkZpbGUvaGROQ0hFS05OdENtMXZYUGRIeHkxaS9zYW5kYm94L0VqaVl2TlRnVmdyaEtWZWtxaXQyQTAtaW1hZ2VzXzE3OTcwODQwMDkxODVfbmExZm5fTDJodmJXVXZkV0oxYm5SMUwzTjBhR2x5WVY5aGNtTm9hWFJsWTNSMWNtVS5wbmciLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3OTg3NjE2MDB9fX1dfQ__&Key-Pair-Id=K2QY5QTL8JSY6C&Signature=MEUCIQCEcDY7m2ZKNrmogvL4ILbZk5d~8XthzHYsmLyZYiMsfAIgH7uIQMqAtkX8~-ZRY3pMtpWt2OWGgNPo1LpkdfxTi70_)
+
+### Pipeline
+
+1. **Camera** captures one continuous session at 640×480.
+2. **Pose estimation** (MediaPipe Pose Landmarker, on-device) returns 33 landmarks per frame.
+3. **Angle engine** converts landmarks to joint angles, with a smoothing filter.
+4. **Rep counter and guard** uses a state machine with hysteresis; compares against the physiotherapist's targets and safe limits.
+5. **Feedback layer** drives the Malayalam voice, the skeleton colours and the correction line.
+6. **Session log** writes to IndexedDB; video goes to OPFS and is deleted after processing.
+7. **Report builder** produces the weekly PDF and hands it to the share sheet.
+
+### Where AI is used, and where it is not
+
+| Component | AI? | Why |
+|---|---|---|
+| Pose landmarks | Yes, on-device vision | This is the core capability; nothing simpler works |
+| Angle, reps, faults | No, rules | Clinicians need numbers they can audit, not model opinions |
+| Malayalam command matching | Small model plus a 15-phrase whitelist | Open dictation fails on elderly accented speech |
+| Report wording | Optional small LLM, with a fixed template fallback | Wording only; never numbers, never advice |
+
+---
+
+## 9. Tech stack
+
+| Layer | Choice | Reason |
+|---|---|---|
+| App | React + TypeScript + Vite, as a PWA | Fast iteration, installs nowhere, camera works over HTTPS |
+| Styling | Tailwind CSS | Accessible defaults, quick restyling |
+| Pose | `@mediapipe/tasks-vision` Pose Landmarker | 33 landmarks, GPU delegate, 20 to 30 fps on mid-range Android |
+| Pose fallback | MoveNet via TensorFlow.js | If MediaPipe is slow on the test device |
+| 3D | Three.js + React Three Fiber, Mixamo rig and animations | One character, a few clips, no custom animation work |
+| Voice out | Pre-recorded Malayalam clips, `speechSynthesis` fallback | Warmer and more reliable than TTS |
+| Voice in | Browser speech recognition, fuzzy match against a whitelist | Closed vocabulary is far more accurate than dictation |
+| Storage | IndexedDB via Dexie; OPFS for clips | Local-first, no backend |
+| Charts | Recharts | Simple trend lines in the report |
+| PDF | jsPDF | Report built in the browser |
+| Sharing | Web Share API with a file | One tap to WhatsApp |
+| State | Zustand | Small and predictable |
+| Hosting | Static build on Cloudflare Pages or Netlify; Manus forwarding URL for device testing | HTTPS is required for the camera |
+| Version control | GitHub, private repo | Backup and history |
+
+**No backend in v0.1.** If a physiotherapist dashboard is needed later, add Supabase then.
+
+---
+
+## 10. Data model (IndexedDB)
+
+```text
+patient
+  id, name, age, side, surgery_date, weight_bearing, language, created_at
+
+plan
+  id, patient_id, prescribed_by, version, created_at
+  exercises[] { code, order, target_reps, target_angle, hold_seconds, safe_limit }
+  milestones[] { week, label, criteria }
+
+session
+  id, patient_id, started_at, ended_at, completed, stopped_reason
+  exercises[] { code, reps, peak_angle, tempo_avg, pain_score, help_events[] }
+  frames_summary { fps, pose_confidence_avg }
+
+event
+  id, session_id, at, type, detail
+  type: help_app | help_exercise | help_symptom | safety_stop | camera_retry | skip
+
+report
+  id, patient_id, period_start, period_end, generated_at, shared_via
+```
+
+Video clips live in OPFS under `session_id/` and are deleted after the session summary is written.
+
+---
+
+## 11. Screens
+
+1. Welcome (language choice)
+2. Setup: patient details
+3. Setup: plan entry
+4. Setup: camera placement and check
+5. Session: exercise intro
+6. Session: live with skeleton and rep counter
+7. Session: verdict
+8. Session: help button and confirmation card
+9. Session: safety stop card
+10. Session: finish summary
+11. Report preview and share
+12. Physiotherapist view: plan and last report
+
+---
+
+## 12. Market
+
+### 12.1 Demand signals
+
+| Signal | Figure | Source |
+|---|---|---|
+| Physiotherapist density in India | About 0.6 per 10,000, against a WHO minimum of 1.0 | [Chiratae](https://chiratae.com/the-untapped-potential-why-indias-physiotherapy-revolution-is-just-beginning/) |
+| Cost per session | ₹300 to ₹2,000; home visits ₹500 to ₹1,200 in Tier-2 cities | [Price guide](https://www.bestphysiotherapynearme.com/in/guides/physiotherapy-cost-india) |
+| Non-adherence to home exercise | 30 to 50% in musculoskeletal cohorts; one outpatient study found 35% adherence | [Argent et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC5856927/), [Yalew et al.](https://www.dovepress.com/adherence-to-home-based-exercise-program-and-its-predictors-among-pati-peer-reviewed-fulltext-article-PPA) |
+| Ageing in Kerala | Kerala has the highest share of older adults among Indian states | Census projections |
+| Pose estimation maturity | On-device pose models now validated for exercise monitoring | [Validation study](https://pmc.ncbi.nlm.nih.gov/articles/PMC12940220/) |
+
+### 12.2 Competitive landscape
+
+| Competitor | What it is | Gap it leaves |
+|---|---|---|
+| [Physitrack](https://www.physitrack.com/), [Wibbi](https://wibbi.com/) | Therapist-prescribed home exercise platforms, used by 110,000+ practitioners | Assume a therapist exists and prescribes; English-first; priced for clinics in dollars; no movement check |
+| Home-visit physio startups | A therapist comes to the house | Costs per visit; the expense is the problem |
+| YouTube and WhatsApp forwards | Free exercise videos | No plan, no check, no adaptation, frequently wrong for the injury |
+| Hospital discharge sheets | A photocopy with stick figures | No feedback, no adherence data, no report |
+
+### 12.3 Positioning
+
+> Motive is for the patient who has no therapist in the room: Malayalam-first, family-operated, offline, and built around a check rather than a plan.
+
+### 12.4 Business model (post-hackathon)
+
+| Segment | Buyer | Model |
+|---|---|---|
+| Hospitals and orthopaedic departments | Hospital | Per-patient licence, bundled with discharge |
+| Physiotherapy clinics | Clinic | Monthly subscription per therapist seat |
+| Home-care and palliative organisations | Organisation | Per-patient monthly |
+| Insurance and government schemes | Payer | Outcome-linked contracts, later |
+| Athletes and sports academies | Individual or academy | Direct subscription, higher price |
+
+Consumer pricing for the elderly segment is deliberately not the primary model: the family that cannot afford ₹700 a session will not pay ₹500 a month. The payer is an institution.
+
+### 12.5 Expansion
+
+Phase 1: hip fracture, Kerala, Malayalam.
+Phase 2: knee replacement, shoulder, wrist; Tamil and Hindi.
+Phase 3: athletes and sports rehab, with symmetry and return-to-sport metrics.
+Phase 4: clinic dashboard and insurance reporting.
+
+---
+
+## 13. Metrics
+
+| Level | Metric | Target for the pilot |
+|---|---|---|
+| Product | Sessions completed per week | 4 of 7 by week 4 |
+| Product | Time to complete setup | Under 10 minutes |
+| Product | Pose detection usable rate | Over 90% of frames at confidence above threshold |
+| Clinical proxy | Pain trend | Reported weekly; no promise of improvement |
+| Clinical proxy | Range of motion trend | Measured per exercise, shown as a line |
+| Therapist | Report opened | At least 3 of 4 weeks |
+| Therapist | Plan changed because of the report | At least once in 4 weeks |
+
+Motive never claims to improve outcomes in v0.1. It claims to measure and to close the loop.
+
+---
+
+## 14. Build plan for the event
+
+| Time | Work |
+|---|---|
+| Tonight | Talk to one physiotherapist or orthopaedic nurse. Confirm: discharge sheet, weight-bearing instruction, would they read a report |
+| Tonight | Scaffold the app, camera, pose, angle engine for one exercise |
+| Morning | Rep counter, guard, verdict screen, three exercises |
+| Midday | Malayalam voice, help button with three branches, safety stop |
+| Afternoon | Session log, PDF report, share; physiotherapist screen |
+| Afternoon | Record the demo video as insurance |
+| Before pitch | Test on a real phone, in a room with ordinary light |
+
+**Cut list:** accounts, multi-patient, 3D for more than one exercise, free-form chat, Level 5 progression, analytics.
+
+---
+
+## 15. Demo script (3 minutes)
+
+1. **The paper.** Hold up a photocopied discharge sheet. "This is what she got. Nobody knows if she did it."
+2. **Setup.** The son sets it up in one minute: Malayalam, left hip, camera check showing the skeleton.
+3. **Session.** A volunteer does heel slides. The skeleton tracks, the counter ticks, the knee goes amber, the voice says "a little more bend". They repeat, it goes green.
+4. **Pain.** Tap pain 8. The session stops, the call card appears.
+5. **Report.** Show the one-page PDF with adherence and the angle trend.
+6. **Close.** "She cannot afford a therapist every day. Her son has a phone. That is enough."
+
+---
+
+## 16. Risks
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| Pose fails on the demo phone | Medium | Test early; MoveNet fallback; pre-recorded demo video |
+| Patient cannot hold the phone steady | High | Fixed stand, marked spot, one recording per session |
+| Physiotherapists distrust an app's numbers | High | Never diagnose; show raw angles; make the physio the only one who sets targets |
+| Overclaiming in the pitch | Medium | Say "measurement and reporting", not "treatment" |
+| Speech recognition fails on elderly Malayalam | High | Closed 15-phrase vocabulary with confirmation cards; taps always work |
+| Camera placement wrong at home | High | Setup check plus per-session check; refuse to start rather than guess |
+| Privacy concerns from families | Medium | On-device processing, no account, clips deleted |
+
+---
+
+## 17. Open questions
+
+1. Does a physiotherapist actually read a weekly PDF, or only a two-line WhatsApp message?
+2. Is a 10 to 15 minute session realistic for a 75-year-old in weeks 2 to 4?
+3. Who physically holds or places the phone in households without a stand?
+4. What is the exact safe hip limit protocol for the surgical approaches used in Kerala's government hospitals?
+5. Will hospitals accept a plan set through the app, or insist on their own paper?
+6. Which single exercise causes the most confusion at home?
+
+---
+
+## 18. Regulatory and ethical notes
+
+- Motive is a measurement and communication tool, not a medical device and not a diagnostic system.
+- It never prescribes, adjusts doses, or interprets symptoms.
+- All clinical parameters are entered by a qualified physiotherapist.
+- Health data stays on the patient's device. Sharing is an explicit, one-time action by the family.
+- Any future clinical claim requires validation with a partner institution before it is made.
+
+---
+
+## 19. Sources
+
+- [Chiratae — India's physiotherapy workforce](https://chiratae.com/the-untapped-potential-why-indias-physiotherapy-revolution-is-just-beginning/)
+- [Physiotherapy cost in India](https://www.bestphysiotherapynearme.com/in/guides/physiotherapy-cost-india)
+- [Argent et al. — adherence to home exercise programmes](https://pmc.ncbi.nlm.nih.gov/articles/PMC5856927/)
+- [Yalew et al. — adherence and predictors in physiotherapy outpatients](https://www.dovepress.com/adherence-to-home-based-exercise-program-and-its-predictors-among-pati-peer-reviewed-fulltext-article-PPA)
+- [On-device pose estimation validation](https://pmc.ncbi.nlm.nih.gov/articles/PMC12940220/)
+- [W3C — cognitive accessibility guidance](https://www.w3.org/TR/coga-usable/)
+- [Physitrack](https://www.physitrack.com/) · [Wibbi](https://wibbi.com/)
