@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { BigButton, Card, RecoveryRing, t } from "../components/ui";
-import { IconAward, IconCheck, IconShare, IconShield, IconSpeaker } from "../components/Icons";
+import { MotivationGuide } from "../components/MotivationGuide";
+import { IconAward, IconCheck, IconShare, IconShield, IconSpeaker, IconUnlock } from "../components/Icons";
 import { EXERCISES } from "../data/exercises";
 import { sessionsFor } from "../lib/db";
+import { evaluateMilestones } from "../lib/milestones";
+import { buildMotivationGuide } from "../lib/motivation";
 import { shareReport } from "../lib/report";
-import { speak } from "../lib/voice";
+import { speak, stopSpeaking } from "../lib/voice";
 import { useApp } from "../store";
 import type { Session } from "../types";
 
 export function Summary() {
-  const { patient, plan, lang, lastSession, setScreen } = useApp();
+  const { patient, plan, lang, lastSession, setScreen, advanceMilestoneWeek } = useApp();
   const [history, setHistory] = useState<Session[]>([]);
   const [busy, setBusy] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
@@ -19,7 +23,30 @@ export function Summary() {
     void sessionsFor(patient.id, 30).then(setHistory);
   }, [patient?.id]);
 
-  if (!patient || !plan || !lastSession) {
+  const allSessions =
+    lastSession && !history.some((s) => s.id === lastSession.id)
+      ? [...history, lastSession]
+      : history;
+  const milestoneEval = plan ? evaluateMilestones(plan, allSessions) : null;
+  const motivationData =
+    patient && plan && lastSession && milestoneEval
+      ? buildMotivationGuide(patient, plan, lastSession, allSessions, milestoneEval)
+      : null;
+  const milestoneQuote = motivationData?.spokenScript ??
+    milestoneEval?.healthierMessage ?? {
+      ml: "നന്നായി ചെയ്തു. ഇന്നത്തെ വ്യായാമം പൂർത്തിയായി.",
+      en: "Well done. Today's session is complete.",
+    };
+
+  // Speak milestone / healthier celebration automatically on summary load
+  useEffect(() => {
+    if (!lastSession || !milestoneEval) return;
+    speak(milestoneQuote[lang], lang);
+    return () => stopSpeaking();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastSession?.id, lang, milestoneEval?.active.status]);
+
+  if (!patient || !plan || !lastSession || !milestoneEval) {
     return (
       <main className="mx-auto max-w-[440px] p-6">
         <BigButton onClick={() => setScreen("home")}>{t("backHome", lang)}</BigButton>
@@ -31,10 +58,6 @@ export function Summary() {
   const planned = lastSession.logs.reduce((n, l) => n + l.plannedReps, 0);
   const pct = planned ? Math.min(100, Math.round((done / planned) * 100)) : 0;
 
-  // Compute real evidence-based milestone & motivational insights from recorded sessions
-  const allSessions = history.some((s) => s.id === lastSession.id)
-    ? history
-    : [...history, lastSession];
   const sessionCount = allSessions.length;
   const activeWeek = plan.activeWeek ?? 1;
 
@@ -42,27 +65,6 @@ export function Summary() {
     allSessions[0]?.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0) ?? 0;
   const todayPeak = lastSession.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0);
   const romDelta = todayPeak - firstPeak;
-
-  const painDelta = lastSession.painAfter - lastSession.painBefore;
-  const milestoneQuote = lastSession.redFlag
-    ? {
-        ml: "ഇന്ന് സുരക്ഷയ്ക്കായി നിർത്തിയത് ശരിയായ തീരുമാനമാണ്. വിശ്രമിച്ച ശേഷം ഫിസിയോതെറാപ്പിസ്റ്റിനോട് സംസാരിക്കുക.",
-        en: "Stopping safely today protects your recovery. Rest well and contact your physiotherapist before resuming.",
-      }
-    : pct >= 80 && romDelta > 0
-    ? {
-        ml: `നിങ്ങളുടെ ചലനപരിധി ആദ്യ സെഷനേക്കാൾ ${romDelta}° മെച്ചപ്പെട്ടു. പതുക്കെയുള്ള ഓരോ തവണയും സന്ധിക്ക് ബലം നൽകുന്നു.`,
-        en: `Your peak joint range improved by ${romDelta}° compared to your first recorded session. Consistent slow reps rebuild strength steadily.`,
-      }
-    : painDelta <= 0
-    ? {
-        ml: `ഇന്ന് ${done} തവണ പൂർത്തിയാക്കിയ ശേഷവും വേദന വർദ്ധിച്ചിട്ടില്ല. ആഴ്ച ${activeWeek} ലക്ഷ്യത്തിലേക്ക് നിങ്ങൾ നന്നായി മുന്നേറുന്നു.`,
-        en: `You completed ${done} reps today without raising pain. You are building safe momentum toward your Week ${activeWeek} milestone.`,
-      }
-    : {
-        ml: `ഇതുവരെ ${sessionCount} സെഷനുകൾ പൂർത്തിയാക്കി. സ്ഥിരമായ ചെറിയ ചലനങ്ങളാണ് വീണ്ടെടുപ്പിന്റെ അടിസ്ഥാനം.`,
-        en: `You have logged ${sessionCount} session(s) so far. Small, consistent daily movements make recovery durable.`,
-      };
 
   const send = async () => {
     setBusy(true);
@@ -151,11 +153,76 @@ export function Summary() {
           </button>
         </div>
 
-        <p className="text-xs font-semibold text-ink">{plan.milestone}</p>
+        <p className="text-xs font-semibold text-ink">
+          {milestoneEval.active.milestone[lang] || plan.milestone}
+        </p>
 
         <blockquote className="rounded-xl border border-moss/15 bg-white p-3.5 text-sm leading-relaxed text-ink">
           "{milestoneQuote[lang]}"
         </blockquote>
+
+        {/* Active Week Milestone Progress Bar */}
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-xs font-semibold text-moss">
+            <span>
+              {lang === "ml"
+                ? `ആഴ്ച ${activeWeek} പുരോഗതി (${milestoneEval.active.sessionsDone}/${milestoneEval.active.sessionsTarget} സെഷനുകൾ)`
+                : `Week ${activeWeek} progress (${milestoneEval.active.sessionsDone}/${milestoneEval.active.sessionsTarget} safe sessions)`}
+            </span>
+            <span className="tabular-nums">{milestoneEval.active.progressPct}%</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-white">
+            <div
+              className="h-full rounded-full bg-moss transition-all duration-300"
+              style={{ width: `${milestoneEval.active.progressPct}%` }}
+            />
+          </div>
+        </div>
+
+        {/* Achieved Clinical Recovery Proofs */}
+        <div className="flex flex-wrap gap-1.5">
+          {milestoneEval.proofs
+            .filter((p) => p.achieved)
+            .map((p) => (
+              <span
+                key={p.id}
+                className="inline-flex items-center gap-1 rounded-lg border border-moss/25 bg-white px-2.5 py-1 text-[11px] font-bold text-moss"
+              >
+                <IconCheck size={11} />
+                <span>{p.title[lang]}</span>
+              </span>
+            ))}
+        </div>
+
+        {milestoneEval.canAdvance && milestoneEval.nextWeek && !lastSession.redFlag && (
+          <BigButton
+            disabled={advancing}
+            onClick={async () => {
+              if (!milestoneEval.nextWeek) return;
+              setAdvancing(true);
+              try {
+                await advanceMilestoneWeek(milestoneEval.nextWeek);
+                speak(
+                  lang === "ml"
+                    ? `ആഴ്ച ${milestoneEval.nextWeek} ഘട്ടം അൺലോക്ക് ചെയ്തു! നിങ്ങളുടെ വീണ്ടെടുക്കൽ മികച്ച രീതിയിൽ മുന്നേറുന്നു.`
+                    : `Week ${milestoneEval.nextWeek} unlocked! Your recovery plan has advanced.`,
+                  lang
+                );
+              } finally {
+                setAdvancing(false);
+              }
+            }}
+          >
+            <IconUnlock size={16} />
+            <span>
+              {advancing
+                ? "..."
+                : lang === "ml"
+                ? `ആഴ്ച ${milestoneEval.nextWeek} ലക്ഷ്യം അൺലോക്ക് ചെയ്യാം`
+                : `Unlock Week ${milestoneEval.nextWeek} milestone`}
+            </span>
+          </BigButton>
+        )}
 
         <div className="flex flex-wrap gap-3 text-xs font-semibold text-moss">
           <span>
@@ -170,8 +237,23 @@ export function Summary() {
                 : `Today's peak angle: ${todayPeak}°`}
             </span>
           )}
+          {romDelta > 0 && (
+            <span>
+              {lang === "ml" ? `കോൺ വളർച്ച: +${romDelta}°` : `ROM gain: +${romDelta}°`}
+            </span>
+          )}
         </div>
       </Card>
+
+      {/* Full Post-Session Motivation Guide: Life Back Freedoms, Family Voice, Safe Rhythm & Next Steps */}
+      <MotivationGuide
+        patient={patient}
+        plan={plan}
+        lastSession={lastSession}
+        allSessions={allSessions}
+        milestoneEval={milestoneEval}
+        lang={lang}
+      />
 
       {/* Per-Exercise Breakdown */}
       <section className="space-y-2">

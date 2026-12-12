@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BigButton, Card, FormField, LangToggle, t } from "../components/ui";
+import { MilestoneJourney } from "../components/MilestoneJourney";
 import {
   IconCheck,
   IconLock,
@@ -8,6 +9,7 @@ import {
   IconMinus,
   IconPlus,
   IconShare,
+  IconShield,
   IconUnlock,
 } from "../components/Icons";
 import { EXERCISE_ANATOMY } from "../data/anatomy";
@@ -19,6 +21,7 @@ import {
 import {
   db,
   linkCaseTherapist,
+  saveTherapistNote,
   sessionsFor,
   updateCasePhase,
 } from "../lib/db";
@@ -48,8 +51,12 @@ export function Therapist() {
   );
   const [items, setItems] = useState<PlanItem[]>(plan?.items ?? []);
   const [milestone, setMilestone] = useState(plan?.milestone ?? "");
+  const [encouragementNote, setEncouragementNote] = useState(
+    patient?.therapistNote ?? ""
+  );
   const [sessions, setSessions] = useState<Session[]>([]);
   const [saved, setSaved] = useState(false);
+  const justSavedPlanIdRef = useRef<number | undefined>(undefined);
 
   // Patient-side therapist Gmail connector
   const [therapistEmailInput, setTherapistEmailInput] = useState(
@@ -69,14 +76,17 @@ export function Therapist() {
     const weekData = plan.weeklySchedule?.find((w) => w.week === wk);
     setItems(weekData ? weekData.items : plan.items);
     setMilestone(weekData ? weekData.milestone[lang] : plan.milestone);
-    setSaved(false);
+    if (plan.id !== justSavedPlanIdRef.current) {
+      setSaved(false);
+    }
   }, [plan, lang]);
 
   useEffect(() => {
     setTherapistEmailInput(patient?.therapistEmail ?? "");
     setTherapistNameInput(patient?.therapistName ?? "");
+    setEncouragementNote(patient?.therapistNote ?? "");
     setLinkedNotice("");
-  }, [patient?.id, patient?.therapistEmail, patient?.therapistName]);
+  }, [patient?.id, patient?.therapistEmail, patient?.therapistName, patient?.therapistNote]);
 
   useEffect(() => {
     if (patient?.id) void sessionsFor(patient.id, 30).then(setSessions);
@@ -210,8 +220,11 @@ export function Therapist() {
       reviewAt: Date.now() + 7 * 864e5,
     };
     const id = await db.plans.add(next);
+    justSavedPlanIdRef.current = id;
     setPlan({ ...next, id });
     if (updatedSchedule) setWeeklySchedule(updatedSchedule);
+    await saveTherapistNote(patient.id, encouragementNote);
+    await refreshCases();
     setSaved(true);
   };
 
@@ -601,6 +614,43 @@ export function Therapist() {
         </FormField>
       </Card>
 
+      {/* Physiotherapist Encouragement Note to Patient */}
+      <Card className="!p-4">
+        <FormField
+          htmlFor="physio-encouragement"
+          label={
+            lang === "ml"
+              ? "രോഗിക്കുള്ള പ്രോത്സാഹന കുറിപ്പ് (ഹോം പേജിൽ കാണും)"
+              : "Encouragement note to patient (shown on Home)"
+          }
+        >
+          {isPhysio ? (
+            <textarea
+              id="physio-encouragement"
+              rows={3}
+              value={encouragementNote}
+              onChange={(e) => {
+                setSaved(false);
+                setEncouragementNote(e.target.value);
+              }}
+              placeholder={
+                lang === "ml"
+                  ? "ഉദാ: ഈ ആഴ്ച വളരെ നന്നായി ചെയ്തു, പതുക്കെ തുടരുക."
+                  : "e.g. Great knee bend this week, stay slow and steady on heel slides."
+              }
+              className="w-full rounded-xl border border-fieldLine bg-white px-3.5 py-2.5 text-sm font-medium text-ink focus:border-moss focus:outline-none"
+            />
+          ) : (
+            <p id="physio-encouragement" className="text-sm font-medium text-ink">
+              {patient.therapistNote ||
+                (lang === "ml"
+                  ? "ഫിസിയോതെറാപ്പിസ്റ്റ് ഇതുവരെ പ്രത്യേക കുറിപ്പ് ചേർത്തിട്ടില്ല."
+                  : "No personal note from your physiotherapist yet.")}
+            </p>
+          )}
+        </FormField>
+      </Card>
+
       {isPhysio && (
         <BigButton onClick={() => void savePlan()}>
           {saved ? (
@@ -621,6 +671,49 @@ export function Therapist() {
           )}
         </BigButton>
       )}
+
+      {/* Milestone & Clinical Proof Overview */}
+      <MilestoneJourney
+        plan={plan}
+        sessions={sessions}
+        lang={lang}
+        isImmobilized={patient.phase === "immobilization"}
+      />
+
+      {/* Recent Pain & Red-Flag Clinical Alerts */}
+      {(() => {
+        const flagged = [...sessions]
+          .reverse()
+          .filter((s) => s.redFlag || s.note)
+          .slice(0, 3);
+        if (!flagged.length) return null;
+        return (
+          <Card className="space-y-2 border-crimson/30 bg-crimsonSoft/45 !p-4">
+            <div className="flex items-center gap-2 text-crimson">
+              <IconShield size={16} />
+              <h2 className="text-sm font-extrabold">
+                {lang === "ml"
+                  ? `സുരക്ഷാ മുന്നറിയിപ്പുകളും വേദന കുറിപ്പുകളും (${flagged.length})`
+                  : `Safety & pain alerts (${flagged.length})`}
+              </h2>
+            </div>
+            <ul className="space-y-1.5">
+              {flagged.map((s) => (
+                <li
+                  key={s.id ?? s.startedAt}
+                  className="rounded-xl border border-crimson/20 bg-white px-3 py-2 text-xs text-ink"
+                >
+                  <span className="font-bold">
+                    {new Date(s.startedAt).toLocaleDateString()} · Pain {s.painBefore} -&gt;{" "}
+                    {s.painAfter}/10
+                  </span>
+                  {s.note && <p className="mt-0.5 text-slate">{s.note}</p>}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        );
+      })()}
 
       <BigButton
         variant="ghost"

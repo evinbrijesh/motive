@@ -9,12 +9,14 @@ import { Progress } from "./screens/Progress";
 import { Therapist } from "./screens/Therapist";
 import { Lab } from "./screens/Lab";
 import { BottomNav } from "./components/BottomNav";
+import { VoiceCaptionBar } from "./components/VoiceOverlay";
 import { useApp } from "./store";
 import { loadRecordedManifest, voicesReady } from "./lib/voice";
 
 export default function App() {
   const booted = useApp((s) => s.booted);
   const screen = useApp((s) => s.screen);
+  const seniorMode = useApp((s) => s.seniorMode);
   const bootstrap = useApp((s) => s.bootstrap);
 
   useEffect(() => {
@@ -22,6 +24,10 @@ export default function App() {
     void loadRecordedManifest();
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("senior-mode", seniorMode);
+  }, [seniorMode]);
 
   if (new URLSearchParams(window.location.search).has("lab")) return <Lab />;
 
@@ -41,6 +47,7 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-paper text-ink">
+      <VoiceCaptionBar />
       {screen === "auth" && <Auth />}
       {screen === "case_new" && <Setup />}
       {screen === "home" && <Home />}

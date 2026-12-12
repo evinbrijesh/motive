@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { BigButton, Card, LangToggle, RecoveryRing, Sheet, WeekStrip, t } from "../components/ui";
 import { Demo3D } from "../components/Demo3D";
+import { FamilyVoiceCard } from "../components/FamilyVoiceCard";
+import { MilestoneJourney } from "../components/MilestoneJourney";
+import { VoiceAssistantSheet } from "../components/VoiceOverlay";
 import {
   IconBone,
   IconCalendar,
@@ -9,6 +12,7 @@ import {
   IconLock,
   IconLogOut,
   IconMail,
+  IconMic,
   IconPlay,
   IconPlus,
   IconShield,
@@ -18,6 +22,7 @@ import {
 import { EXERCISE_ANATOMY } from "../data/anatomy";
 import { EXERCISES, itemToExercise } from "../data/exercises";
 import { sessionsFor, sessionsToday } from "../lib/db";
+import { evaluateMilestones } from "../lib/milestones";
 import { speak } from "../lib/voice";
 import { useApp } from "../store";
 import type { Exercise, Session } from "../types";
@@ -30,6 +35,11 @@ export function Home() {
     plan,
     lang,
     setLang,
+    voiceEnabled,
+    toggleVoice,
+    seniorMode,
+    toggleSeniorMode,
+    advanceMilestoneWeek,
     selectCase,
     setScreen,
     openAnatomy,
@@ -39,6 +49,7 @@ export function Home() {
   const [today, setToday] = useState<Session[]>([]);
   const [recent, setRecent] = useState<Session[]>([]);
   const [preview, setPreview] = useState<Exercise | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -112,50 +123,85 @@ export function Home() {
     0
   );
   const activeWeek = plan.activeWeek ?? 1;
+  const milestoneEval = evaluateMilestones(plan, recent);
+
+  const summarySpeechText = isImmobilized
+    ? lang === "ml"
+      ? `നമസ്കാരം ${patient.name}. നിങ്ങളുടെ കേസ് ഇപ്പോൾ ഇമ്മൊബിലൈസേഷൻ വിശ്രമ ഘട്ടത്തിലാണ്. ഫിസിയോതെറാപ്പിസ്റ്റ് അനുമതി നൽകിയ ശേഷം വ്യായാമം തുടങ്ങാം.`
+      : `Hello ${patient.name}. Your case is currently in the immobilization phase. Active exercises stay paused until cleared by your physiotherapist.`
+    : lang === "ml"
+    ? `നമസ്കാരം ${patient.name}. ഇന്ന് ആഴ്ച ${activeWeek}-ലെ ${plan.items.length} വ്യായാമങ്ങൾ ഉണ്ട്. ${milestoneEval.healthierMessage.ml}`
+    : `Hello ${patient.name}. You have ${plan.items.length} exercises for Week ${activeWeek} today. ${milestoneEval.healthierMessage.en}`;
 
   const readSummaryAloud = () => {
-    speak(
-      isImmobilized
-        ? lang === "ml"
-          ? `നമസ്കാരം ${patient.name}. നിങ്ങളുടെ കേസ് ഇപ്പോൾ ഇമ്മൊബിലൈസേഷൻ വിശ്രമ ഘട്ടത്തിലാണ്. ഫിസിയോതെറാപ്പിസ്റ്റ് അനുമതി നൽകിയ ശേഷം വ്യായാമം തുടങ്ങാം.`
-          : `Hello ${patient.name}. Your case is currently in the immobilization phase. Active exercises stay paused until cleared by your physiotherapist.`
-        : lang === "ml"
-        ? `നമസ്കാരം ${patient.name}. ഇന്ന് ആഴ്ച ${activeWeek}-ലെ ${plan.items.length} വ്യായാമങ്ങൾ ഉണ്ട്. വേദന പരിശോധിച്ച് തുടങ്ങാം.`
-        : `Hello ${patient.name}. You have ${plan.items.length} exercises for Week ${activeWeek} today. Start with a quick pain check.`,
-      lang
-    );
+    if (!voiceEnabled) toggleVoice();
+    speak(summarySpeechText, lang);
   };
 
   return (
     <main className="mx-auto max-w-[440px] space-y-5 px-4 pb-28 pt-5">
       {/* Top Bar */}
-      <header className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-extrabold tracking-tight text-ink">
-            {patient.name}
-          </h1>
-          <p className="mt-0.5 truncate text-xs font-medium text-slate">
-            {patient.condition} · {t(patient.affectedSide, lang)}
-          </p>
+      <header className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-extrabold tracking-tight text-ink">
+              {patient.name}
+            </h1>
+            <p className="mt-0.5 truncate text-xs font-medium text-slate">
+              {patient.condition} · {t(patient.affectedSide, lang)}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <LangToggle lang={lang} onChange={setLang} />
+            <button
+              type="button"
+              onClick={signOut}
+              aria-label={t("signOut", lang)}
+              title={account ? `${account.name} (${t("signOut", lang)})` : t("signOut", lang)}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-ink hover:bg-paper"
+            >
+              <IconLogOut size={17} />
+            </button>
+          </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+
+        {/* Accessibility & Voice Toolbar (wraps cleanly on 360px phones & in Senior Mode) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleSeniorMode}
+            aria-pressed={seniorMode}
+            aria-label={lang === "ml" ? "വലിയ അക്ഷരം" : "Toggle large senior text"}
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+              seniorMode
+                ? "border-ink bg-ink text-white"
+                : "border-line bg-white text-ink hover:bg-paper"
+            }`}
+          >
+            <span>A+</span>
+            <span>{lang === "ml" ? "വലിയ അക്ഷരം" : "Large text"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVoiceOpen(true)}
+            aria-label={lang === "ml" ? "മലയാളം ശബ്ദ സഹായി" : "Open voice assistant"}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-moss/30 bg-mossSoft px-3 text-xs font-bold text-moss hover:bg-moss hover:text-white"
+          >
+            <IconMic size={15} />
+            <span>{lang === "ml" ? "ശബ്ദ സഹായി" : "Voice assistant"}</span>
+          </button>
           <button
             type="button"
             onClick={readSummaryAloud}
             aria-label={lang === "ml" ? "ഇന്നത്തെ പ്ലാൻ കേൾക്കുക" : "Listen to today's plan"}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-moss hover:bg-paper"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+              voiceEnabled
+                ? "border-line bg-white text-moss hover:bg-paper"
+                : "border-line bg-paper text-slate opacity-65"
+            }`}
           >
-            <IconSpeaker size={18} />
-          </button>
-          <LangToggle lang={lang} onChange={setLang} />
-          <button
-            type="button"
-            onClick={signOut}
-            aria-label={t("signOut", lang)}
-            title={account ? `${account.name} (${t("signOut", lang)})` : t("signOut", lang)}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-ink hover:bg-paper"
-          >
-            <IconLogOut size={17} />
+            <IconSpeaker size={15} />
+            <span>{lang === "ml" ? "കേൾക്കുക" : "Listen"}</span>
           </button>
         </div>
       </header>
@@ -212,8 +258,43 @@ export function Home() {
         </button>
       </div>
 
+      {/* Signed Physiotherapist Encouragement Note */}
+      {patient.therapistNote && (
+        <div className="flex items-start justify-between gap-3 rounded-2xl border border-moss/25 bg-mossSoft/70 px-4 py-3.5">
+          <div className="min-w-0 space-y-1">
+            <p className="text-[11px] font-extrabold uppercase tracking-wide text-moss">
+              {lang === "ml"
+                ? `${patient.therapistName || "ഫിസിയോതെറാപ്പിസ്റ്റ്"} നൽകിയ കുറിപ്പ്`
+                : `Note from ${patient.therapistName || "Physiotherapist"}`}
+            </p>
+            <p className="text-xs font-medium leading-relaxed text-ink">
+              "{patient.therapistNote}"
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => speak(patient.therapistNote!, lang)}
+            aria-label={lang === "ml" ? "ഡോക്ടറുടെ കുറിപ്പ് കേൾക്കുക" : "Hear physiotherapist note"}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-moss/20 bg-white text-moss"
+          >
+            <IconSpeaker size={15} />
+          </button>
+        </div>
+      )}
+
       {/* 7-Day Adherence Strip */}
       <WeekStrip sessions={recent} lang={lang} />
+
+      {/* 4-Week Clinical Milestone Progress Card */}
+      <MilestoneJourney
+        plan={plan}
+        sessions={recent}
+        lang={lang}
+        compact
+        isImmobilized={isImmobilized}
+        onAdvanceWeek={advanceMilestoneWeek}
+        onOpenFull={() => setScreen("progress")}
+      />
 
       {/* Clinical Phase Gate: Immobilization Hold vs Mobilization Active Hero */}
       {isImmobilized ? (
@@ -269,7 +350,7 @@ export function Home() {
                 {plan.items.length} {t("exercises", lang)} · {plannedRepsToday} {t("rep", lang)}
               </h2>
               <p className="line-clamp-2 text-xs leading-relaxed text-white/80">
-                {plan.milestone}
+                {milestoneEval.active.milestone[lang] || plan.milestone}
               </p>
             </div>
 
@@ -383,6 +464,11 @@ export function Home() {
         </div>
       </section>
 
+      {/* Family Voice Encouragement Recorder & Player */}
+      {patient.id && (
+        <FamilyVoiceCard patientId={patient.id} lang={lang} mode="manage" />
+      )}
+
       {/* Clinical Safety Rule */}
       <Card className="!p-4">
         <div className="flex items-start gap-3">
@@ -403,6 +489,18 @@ export function Home() {
           </div>
         </div>
       </Card>
+
+      <VoiceAssistantSheet
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        lang={lang}
+        milestoneSpeech={milestoneEval.healthierMessage[lang]}
+        summarySpeech={summarySpeechText}
+        isImmobilized={isImmobilized}
+        onStartSession={() => startSessionAt()}
+        onOpenProgress={() => setScreen("progress")}
+        onOpenAnatomy={() => openAnatomy(plan.items[0]?.exerciseId)}
+      />
 
       {/* Quick 3D Preview Native Dialog Sheet */}
       <Sheet

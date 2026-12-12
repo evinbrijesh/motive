@@ -10,18 +10,22 @@ import {
   YAxis,
 } from "recharts";
 import { BigButton, Card, LangToggle, t } from "../components/ui";
+import { MilestoneJourney } from "../components/MilestoneJourney";
 import { IconShare } from "../components/Icons";
 import { EXERCISES } from "../data/exercises";
 import { sessionsFor } from "../lib/db";
+import { evaluateMilestones } from "../lib/milestones";
+import { shareFamilyUpdate } from "../lib/motivation";
 import { shareReport } from "../lib/report";
 import { useApp } from "../store";
 import type { ExerciseId, Session } from "../types";
 
 export function Progress() {
-  const { patient, plan, lang, setLang, setScreen } = useApp();
+  const { patient, plan, lang, setLang, setScreen, advanceMilestoneWeek } = useApp();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [sharing, setSharing] = useState(false);
+  const [familyMsg, setFamilyMsg] = useState("");
 
   const available = useMemo(
     () =>
@@ -89,6 +93,25 @@ export function Progress() {
     setSharing(false);
   };
 
+  const handleFamilyShare = async () => {
+    if (!patient || !plan) return;
+    const evalData = evaluateMilestones(plan, sessions);
+    const res = await shareFamilyUpdate(patient, plan, sessions, evalData, lang);
+    setFamilyMsg(
+      res === "shared"
+        ? lang === "ml"
+          ? "കുടുംബത്തിന് പുരോഗതി അയച്ചു."
+          : "Progress update sent to family."
+        : res === "whatsapp"
+        ? lang === "ml"
+          ? "WhatsApp-ൽ കുടുംബ അപ്ഡേറ്റ് തുറന്നു."
+          : "Opened WhatsApp family update."
+        : lang === "ml"
+        ? "സന്ദേശം കോപ്പി ചെയ്തു."
+        : "Family message copied."
+    );
+  };
+
   return (
     <main className="mx-auto max-w-[440px] space-y-4 px-4 pb-28 pt-5">
       <header className="flex items-center justify-between gap-2">
@@ -107,7 +130,19 @@ export function Progress() {
         <Card className="py-10 text-center text-sm text-slate">
           {lang === "ml" ? "വിവരങ്ങൾ ലോഡ് ചെയ്യുന്നു..." : "Loading recovery history..."}
         </Card>
-      ) : sessions.length === 0 ? (
+      ) : (
+        <>
+          {plan && (
+            <MilestoneJourney
+              plan={plan}
+              sessions={sessions}
+              lang={lang}
+              isImmobilized={patient?.phase === "immobilization"}
+              onAdvanceWeek={advanceMilestoneWeek}
+            />
+          )}
+
+          {sessions.length === 0 ? (
         <Card className="space-y-3 py-8 text-center">
           <h2 className="text-base font-bold text-ink">
             {lang === "ml" ? "ഇതുവരെ സെഷനുകൾ ഒന്നുമില്ല" : "No sessions recorded yet"}
@@ -305,9 +340,23 @@ export function Progress() {
                 ? "..."
                 : lang === "ml"
                 ? "ഫിസിയോതെറാപ്പിസ്റ്റിന് PDF അയക്കുക"
-                : "Export clinical PDF report"}
+                : "Share clinical PDF report"}
             </span>
           </BigButton>
+
+          <BigButton variant="ghost" onClick={() => void handleFamilyShare()}>
+            <IconShare size={16} />
+            <span>
+              {lang === "ml"
+                ? "കുടുംബത്തിന് WhatsApp അപ്ഡേറ്റ് അയക്കുക"
+                : "Send family update (WhatsApp)"}
+            </span>
+          </BigButton>
+          {familyMsg && (
+            <p className="text-center text-xs font-semibold text-moss">{familyMsg}</p>
+          )}
+            </>
+          )}
         </>
       )}
     </main>

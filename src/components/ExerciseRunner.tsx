@@ -19,6 +19,7 @@ export function ExerciseRunner({
   stepIndex = 0,
   totalSteps = 1,
   onDone,
+  onPainNote,
 }: {
   exercise: Exercise;
   reps: number;
@@ -27,16 +28,19 @@ export function ExerciseRunner({
   stepIndex?: number;
   totalSteps?: number;
   onDone: (log: ExerciseLog, stopped: boolean) => void;
+  onPainNote?: (note: string) => void;
 }) {
   const target = reps * sets;
   const counterRef = useRef(new RepCounter(exercise.angle));
   const smoothRef = useRef<number | null>(null);
   const lastTsRef = useRef(0);
+  const lastFastWarnRef = useRef(0);
 
   const [count, setCount] = useState(0);
   const [angle, setAngle] = useState(0);
   const [cue, setCue] = useState<string | null>(null);
   const [overLimit, setOverLimit] = useState(false);
+  const [tooFast, setTooFast] = useState(false);
   const [help, setHelp] = useState(false);
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState<"intro" | "countdown" | "camera" | "manual">("intro");
@@ -46,7 +50,9 @@ export function ExerciseRunner({
   const [manualPrompt, setManualPrompt] = useState<string>(
     lang === "ml" ? "പതുക്കെ തുടങ്ങാം" : "Move slowly with the 3D pace"
   );
+  const manualBonusRef = useRef(0);
   const finished = useRef(false);
+  const lastSpokenMilestoneRep = useRef(0);
 
   const anatomy = EXERCISE_ANATOMY[exercise.id];
 
@@ -109,36 +115,43 @@ export function ExerciseRunner({
   const buildLog = useCallback(
     (stopped: boolean): ExerciseLog => {
       const c = counterRef.current;
-      if (mode === "manual") {
-        return {
-          exerciseId: exercise.id,
-          plannedReps: target,
-          completedReps: manualReps,
-          targetReps: target,
-          peakAngle: exercise.angle.targetAngle,
-          quality: manualReps > 0 ? 1 : 0,
-          skipped: stopped && manualReps === 0,
-          reps: Array.from({ length: manualReps }, (_, i) => ({
-            index: i + 1,
-            peakAngle: exercise.angle.targetAngle,
-            reachedTarget: true,
-            durationMs: 0,
-          })),
-        };
-      }
+      const camCount = c.total;
+      const bonus = manualBonusRef.current;
+      const totalCompleted = Math.min(target, camCount + bonus);
+      const extraNeeded = Math.max(0, totalCompleted - camCount);
+      const extraReps = Array.from({ length: extraNeeded }, (_, i) => ({
+        index: camCount + i + 1,
+        peakAngle: exercise.angle.targetAngle,
+        reachedTarget: true,
+        durationMs: 0,
+      }));
+      const combinedReps = [...c.results, ...extraReps];
+      const quality =
+        totalCompleted > 0 ? (c.quality * camCount + extraNeeded) / totalCompleted : 0;
+
       return {
         exerciseId: exercise.id,
         plannedReps: target,
-        completedReps: c.total,
+        completedReps: totalCompleted,
         targetReps: target,
-        peakAngle: c.peakAngle,
-        quality: c.quality,
-        skipped: stopped && c.total === 0,
-        reps: c.results,
+        peakAngle:
+          camCount > 0 || extraNeeded === 0
+            ? Math.max(c.peakAngle, extraNeeded > 0 ? exercise.angle.targetAngle : 0)
+            : exercise.angle.targetAngle,
+        quality,
+        skipped: stopped && totalCompleted === 0,
+        reps: combinedReps,
       };
     },
-    [exercise.id, target, mode, manualReps, exercise.angle.targetAngle]
+    [exercise.id, target, exercise.angle.targetAngle]
   );
+
+  const skipExercise = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
+    stopSpeaking();
+    onDone(buildLog(true), false);
+  }, [buildLog, onDone]);
 
   const finish = useCallback(
     (stopped: boolean) => {
@@ -159,6 +172,30 @@ export function ExerciseRunner({
     [buildLog, onDone, lang]
   );
 
+  const handleCameraCheck = useCallback(
+    (note?: string) => {
+      if (note) onPainNote?.(note);
+      setHelp(false);
+      setMode("camera");
+      speak(
+        lang === "ml"
+          ? "ക്യാമറ പരിശോധന തുറന്നു. പതുക്കെ ഒരു തവണ ചെയ്യൂ, നിങ്ങളുടെ ചലനകോൺ ശരിയാണോ എന്ന് നോക്കാം."
+          : "Camera form check is active. Perform one slow rep so Motive can verify your joint angle in real time.",
+        lang
+      );
+    },
+    [lang, onPainNote]
+  );
+
+  const handlePainStop = useCallback(
+    (where: string, note?: string) => {
+      onPainNote?.(note || `Pain reported at ${where} during ${exercise.name.en}.`);
+      setHelp(false);
+      finish(true);
+    },
+    [exercise.name.en, finish, onPainNote]
+  );
+
   const onFrame = useCallback(
     (s: StageState) => {
       const now = performance.now();
@@ -169,19 +206,53 @@ export function ExerciseRunner({
         return;
       }
       const v = smoothRef.current === null ? s.value : smooth(smoothRef.current, s.value);
+      const prevV = smoothRef.current ?? v;
       smoothRef.current = v;
       setAngle(Math.round(v));
       if (!seen) setSeen(true);
 
+      // Live clinical tempo guard: warn gently if patient jerks or moves too fast
+      const degPerSec = dt > 8 ? (Math.abs(v - prevV) / dt) * 1000 : 0;
+      const movingFast = degPerSec > 58 && exercise.angle.targetAngle > 0;
+      setTooFast(movingFast);
+      if (movingFast && now - lastFastWarnRef.current > 4500) {
+        lastFastWarnRef.current = now;
+        speak(
+          lang === "ml"
+            ? "അൽപം കൂടി പതുക്കെ ചലിപ്പിക്കൂ, തിടുക്കം വേണ്ട."
+            : "Slow down slightly, move gently with control.",
+          lang
+        );
+      }
+
       const u = counterRef.current.update(v, Date.now(), dt);
       setCount(u.reps);
       setOverLimit(u.overLimit);
+      const totalNow = Math.min(target, u.reps + manualBonusRef.current);
 
       if (u.cue) {
         setCue(S[u.cue][lang]);
         speak(S[u.cue][lang], lang, u.cue);
       }
-      if (u.reps >= target) finish(false);
+      const halfway = Math.max(2, Math.floor(target / 2));
+      if (totalNow > lastSpokenMilestoneRep.current && totalNow < target) {
+        if (totalNow === halfway) {
+          lastSpokenMilestoneRep.current = totalNow;
+          speak(
+            lang === "ml"
+              ? "പകുതി കഴിഞ്ഞു! വളരെ നന്നായി ചെയ്യുന്നു."
+              : "Halfway there. Steady, controlled movement.",
+            lang
+          );
+        } else if (totalNow === target - 2 && target >= 5) {
+          lastSpokenMilestoneRep.current = totalNow;
+          speak(
+            lang === "ml" ? "ഇനി രണ്ട് തവണ കൂടി മാത്രം." : "Just two more reps.",
+            lang
+          );
+        }
+      }
+      if (totalNow >= target) finish(false);
     },
     [lang, seen, target, finish]
   );
@@ -285,7 +356,7 @@ export function ExerciseRunner({
             </button>
             <button
               type="button"
-              onClick={() => finish(true)}
+              onClick={skipExercise}
               className="rounded-xl border border-white/12 bg-white/[0.05] py-3 text-xs font-semibold text-white/75 hover:text-white"
             >
               {t("skip", lang)}
@@ -302,10 +373,8 @@ export function ExerciseRunner({
             setHelp(false);
             finish(true);
           }}
-          onPain={() => {
-            setHelp(false);
-            finish(true);
-          }}
+          onPain={handlePainStop}
+          onCheckCamera={handleCameraCheck}
         />
       </main>
     );
@@ -335,7 +404,8 @@ export function ExerciseRunner({
 
   // STAGE 2A: Manual Tap Mode with live 3D pacer and voice cue
   if (mode === "manual") {
-    const pct = Math.min(100, Math.round((manualReps / target) * 100));
+    const manualDisplayTotal = Math.min(target, count + manualReps);
+    const pct = Math.min(100, Math.round((manualDisplayTotal / target) * 100));
     return (
       <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between bg-studio px-4 pb-6 pt-4 text-white">
         <div className="space-y-3.5">
@@ -366,7 +436,7 @@ export function ExerciseRunner({
               {lang === "ml" ? "പൂർത്തിയാക്കിയത്" : "Completed reps"}
             </p>
             <p className="mt-1 text-5xl font-extrabold tracking-tight tabular-nums text-white">
-              {manualReps}
+              {manualDisplayTotal}
               <span className="text-xl font-semibold text-white/75">/{target}</span>
             </p>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/15">
@@ -381,34 +451,12 @@ export function ExerciseRunner({
         <div className="mt-4 space-y-2.5">
           <BigButton
             onClick={() => {
-              const next = manualReps + 1;
-              setManualReps(next);
+              const nextBonus = manualReps + 1;
+              manualBonusRef.current = nextBonus;
+              setManualReps(nextBonus);
+              const next = Math.min(target, counterRef.current.total + nextBonus);
               if (next >= target) {
-                finished.current = true;
-                speak(
-                  lang === "ml"
-                    ? "നന്നായി. ഈ വ്യായാമം പൂർത്തിയായി, നിർത്താം."
-                    : "Well done. Target reached, stop and rest.",
-                  lang
-                );
-                onDone(
-                  {
-                    exerciseId: exercise.id,
-                    plannedReps: target,
-                    completedReps: next,
-                    targetReps: target,
-                    peakAngle: exercise.angle.targetAngle,
-                    quality: 1,
-                    skipped: false,
-                    reps: Array.from({ length: next }, (_, i) => ({
-                      index: i + 1,
-                      peakAngle: exercise.angle.targetAngle,
-                      reachedTarget: true,
-                      durationMs: 0,
-                    })),
-                  },
-                  false
-                );
+                finish(false);
               } else {
                 speak(String(next), lang);
               }
@@ -444,17 +492,16 @@ export function ExerciseRunner({
             setHelp(false);
             finish(true);
           }}
-          onPain={() => {
-            setHelp(false);
-            finish(true);
-          }}
+          onPain={handlePainStop}
+          onCheckCamera={handleCameraCheck}
         />
       </main>
     );
   }
 
   // STAGE 2B: Full-Bleed Camera Guided Player
-  const progress = Math.min(1, count / target);
+  const cameraDisplayTotal = Math.min(target, count + manualReps);
+  const progress = Math.min(1, cameraDisplayTotal / target);
   const romPct = Math.min(
     100,
     Math.max(
@@ -508,6 +555,7 @@ export function ExerciseRunner({
       {/* Bottom Clinical HUD */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-12">
         <div className="mx-auto max-w-[440px] space-y-3">
+          {/* Live Real-Time Camera Form Coaching Banner */}
           {overLimit && (
             <div
               role="alert"
@@ -517,13 +565,35 @@ export function ExerciseRunner({
             </div>
           )}
 
-          {cue && !overLimit && (
+          {!overLimit && tooFast && (
             <div
               role="status"
               aria-live="polite"
-              className="rounded-xl border border-white/15 bg-black/80 px-4 py-2 text-center text-sm font-semibold text-white"
+              className="rounded-xl bg-amber px-4 py-2.5 text-center text-sm font-bold text-white"
             >
-              {cue}
+              {lang === "ml"
+                ? "കുറച്ചുകൂടി പതുക്കെ, നിയന്ത്രണത്തോടെ ചലിപ്പിക്കൂ"
+                : "Slow down slightly, move smoothly with control"}
+            </div>
+          )}
+
+          {!overLimit && !tooFast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`rounded-xl border px-4 py-2 text-center text-sm font-semibold ${
+                seen && romPct >= 75
+                  ? "border-emerald-400/50 bg-emerald-950/85 text-emerald-200"
+                  : "border-white/15 bg-black/80 text-white"
+              }`}
+            >
+              {cue
+                ? cue
+                : seen && romPct >= 75
+                ? lang === "ml"
+                  ? "ശരിയാണ്! ഈ സ്ഥാനത്ത് പതുക്കെ പിടിക്കൂ"
+                  : "Great form, hold steadily here"
+                : exercise.cues[lang][0]}
             </div>
           )}
 
@@ -531,7 +601,7 @@ export function ExerciseRunner({
             <div>
               <p className="text-xs font-semibold text-white/70">{t("rep", lang)}</p>
               <p className="text-5xl font-extrabold leading-none tabular-nums">
-                {count}
+                {cameraDisplayTotal}
                 <span className="text-xl font-semibold text-white/75">/{target}</span>
               </p>
             </div>
@@ -570,10 +640,8 @@ export function ExerciseRunner({
           setHelp(false);
           finish(true);
         }}
-        onPain={() => {
-          setHelp(false);
-          finish(true);
-        }}
+        onPain={handlePainStop}
+        onCheckCamera={handleCameraCheck}
       />
     </main>
   );

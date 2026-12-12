@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BigButton, Card, PainScale, t } from "../components/ui";
 import { ExerciseRunner } from "../components/ExerciseRunner";
 import { IconArrowLeft, IconLock, IconPhone, IconShield } from "../components/Icons";
 import { EXERCISES, itemToExercise } from "../data/exercises";
 import { db } from "../lib/db";
-import { speak } from "../lib/voice";
+import { speak, stopSpeaking } from "../lib/voice";
 import { useApp } from "../store";
 import type { ExerciseLog, PlanItem } from "../types";
 
@@ -17,7 +17,30 @@ export function Session() {
   const [painBefore, setPainBefore] = useState<number | null>(null);
   const [painAfter, setPainAfter] = useState<number | null>(null);
   const [logs, setLogs] = useState<ExerciseLog[]>([]);
+  const [voiceNotes, setVoiceNotes] = useState<string[]>([]);
   const [startedAt] = useState(Date.now());
+
+  // Dictate pain check prompt calmly when entering pre- or post-session check
+  useEffect(() => {
+    if (phase === "pain") {
+      speak(
+        lang === "ml"
+          ? "വ്യായാമം തുടങ്ങുന്നതിന് മുൻപ് ഇപ്പോൾ എത്ര വേദനയുണ്ട് എന്ന് പൂജ്യം മുതൽ പത്ത് വരെ തിരഞ്ഞെടുക്കൂ."
+          : "Before we start, tap how much pain you feel right now from zero to ten.",
+        lang
+      );
+      return () => stopSpeaking();
+    }
+    if (phase === "painAfter") {
+      speak(
+        lang === "ml"
+          ? "വ്യായാമം കഴിഞ്ഞു. ഇപ്പോൾ വേദന എത്രയാണെന്ന് തിരഞ്ഞെടുക്കൂ."
+          : "Exercise complete. Tap your pain level right now so we can record your recovery.",
+        lang
+      );
+      return () => stopSpeaking();
+    }
+  }, [phase, lang]);
 
   const items: PlanItem[] = useMemo(() => {
     if (!plan) return [];
@@ -67,6 +90,13 @@ export function Session() {
   }
 
   const save = async (finalPain: number, redFlag: boolean) => {
+    const mergedNote = [
+      redFlag ? "Patient reported high or rising pain; session stopped." : "",
+      ...voiceNotes,
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
     const session = {
       patientId: patient.id!,
       startedAt,
@@ -75,9 +105,7 @@ export function Session() {
       painAfter: finalPain,
       redFlag,
       logs,
-      note: redFlag
-        ? "Patient reported high or rising pain; session stopped."
-        : undefined,
+      note: mergedNote || undefined,
     };
     const id = await db.sessions.add(session);
     setLastSession({ ...session, id }, redFlag);
@@ -159,10 +187,11 @@ export function Session() {
         lang={lang}
         stepIndex={index}
         totalSteps={items.length}
+        onPainNote={(n) => setVoiceNotes((prev) => [...prev, n])}
         onDone={(log, stopped) => {
           const next = [...logs, log];
           setLogs(next);
-          if (stopped && log.completedReps === 0) {
+          if (stopped) {
             setPhase("painAfter");
             return;
           }

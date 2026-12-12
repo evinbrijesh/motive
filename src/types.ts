@@ -132,6 +132,18 @@ export interface Patient {
   therapistEmail?: string;
   therapistName?: string;
   therapistPhone?: string;
+  therapistNote?: string;
+  therapistNoteAt?: number;
+}
+
+export interface FamilyVoiceNote {
+  id?: number;
+  patientId: number;
+  senderName: string;
+  relation: string;
+  audioDataUrl: string;
+  durationSec: number;
+  createdAt: number;
 }
 
 export interface RepResult {

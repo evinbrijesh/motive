@@ -9,6 +9,16 @@
     scroll-padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
   }
 
+  html.senior-mode {
+    font-size: 18.5px;
+  }
+
+  html.senior-mode button,
+  html.senior-mode a[href],
+  html.senior-mode input {
+    min-block-size: 46px;
+  }
+
   body {
     @apply bg-paper text-ink antialiased;
     font-family: "Plus Jakarta Sans", "Noto Sans Malayalam", system-ui, sans-serif;

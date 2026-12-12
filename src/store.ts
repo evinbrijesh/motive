@@ -5,9 +5,21 @@ import {
   casesForTherapistEmail,
   db,
   getStoredAccountId,
+  openSampleRecoveryCase,
   setStoredAccountId,
 } from "./lib/db";
+import { advancePlanToWeek } from "./lib/milestones";
+import { isVoiceEnabled, setVoiceEnabled } from "./lib/voice";
 import type { ExerciseId, Lang, Patient, Plan, Session, UserAccount } from "./types";
+
+const SENIOR_MODE_KEY = "motive_senior_mode";
+function readSeniorMode(): boolean {
+  try {
+    return localStorage.getItem(SENIOR_MODE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export type Screen =
   | "auth"
@@ -27,6 +39,8 @@ interface AppState {
   plan: Plan | null;
   screen: Screen;
   lang: Lang;
+  voiceEnabled: boolean;
+  seniorMode: boolean;
   lastSession: Session | null;
   endedEarly: boolean;
   focusExerciseId: ExerciseId | null;
@@ -40,6 +54,10 @@ interface AppState {
   setPatient: (p: Patient) => void;
   setPlan: (p: Plan) => void;
   setLang: (l: Lang) => void;
+  toggleVoice: () => void;
+  toggleSeniorMode: () => void;
+  loadSampleCase: () => Promise<void>;
+  advanceMilestoneWeek: (targetWeek: 1 | 2 | 3 | 4) => Promise<void>;
   setLastSession: (s: Session, endedEarly?: boolean) => void;
   openAnatomy: (id?: ExerciseId) => void;
   startSessionAt: (id?: ExerciseId) => void;
@@ -53,6 +71,8 @@ export const useApp = create<AppState>((set, get) => ({
   plan: null,
   screen: "auth",
   lang: "en",
+  voiceEnabled: isVoiceEnabled(),
+  seniorMode: readSeniorMode(),
   lastSession: null,
   endedEarly: false,
   focusExerciseId: null,
@@ -141,6 +161,30 @@ export const useApp = create<AppState>((set, get) => ({
   setPatient: (patient) => set({ patient }),
   setPlan: (plan) => set({ plan }),
   setLang: (lang) => set({ lang }),
+  toggleVoice: () => {
+    const next = !get().voiceEnabled;
+    setVoiceEnabled(next);
+    set({ voiceEnabled: next });
+  },
+  toggleSeniorMode: () => {
+    const next = !get().seniorMode;
+    try {
+      localStorage.setItem(SENIOR_MODE_KEY, next ? "1" : "0");
+    } catch {
+      /* ignore storage errors */
+    }
+    set({ seniorMode: next });
+  },
+  loadSampleCase: async () => {
+    const acc = await openSampleRecoveryCase(get().lang);
+    await get().completeAuth(acc);
+  },
+  advanceMilestoneWeek: async (targetWeek) => {
+    const { plan, lang } = get();
+    if (!plan) return;
+    const updated = await advancePlanToWeek(plan, targetWeek, lang);
+    set({ plan: updated });
+  },
   setLastSession: (lastSession, endedEarly = false) =>
     set({ lastSession, endedEarly }),
   openAnatomy: (id) => set({ focusExerciseId: id ?? null, screen: "anatomy" }),

@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import type { Patient, Plan, Session } from "../types";
 import { EXERCISES } from "../data/exercises";
+import { evaluateMilestones } from "./milestones";
 
 /**
  * The physiotherapist report.
@@ -63,6 +64,23 @@ export function buildReport(
   doc.text(`Reps completed: ${adherence}% of plan`, left + 140, y);
   doc.text(`Pain ${painStart} -> ${painEnd}`, left + 340, y);
   y += 18;
+
+  // Milestone status summary for physiotherapist review
+  const ms = evaluateMilestones(plan, sessions);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(40);
+  doc.text(
+    `Recovery milestone: Week ${ms.activeWeek}/4 (${ms.active.progressPct}% complete, overall ${ms.overallPct}%)  |  ROM gain: +${ms.romGainDeg} deg  |  Proofs: ${ms.unlockedProofCount}/${ms.proofs.length}`,
+    left,
+    y
+  );
+  y += 14;
+  doc.text(`Target: ${ms.active.milestone.en}`, left, y, { maxWidth: 500 });
+  y += 16;
+  doc.setTextColor(20);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
   if (redFlags) {
     doc.setTextColor(180, 30, 30);
     doc.text(`Red flags reported in ${redFlags} session(s) - see notes.`, left, y);

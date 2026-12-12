@@ -7,7 +7,7 @@ import { useApp } from "../store";
 import type { UserRole } from "../types";
 
 export function Auth() {
-  const { lang, setLang, completeAuth } = useApp();
+  const { lang, setLang, completeAuth, loadSampleCase } = useApp();
   const [tab, setTab] = useState<"signin" | "signup">("signin");
 
   // Sign-in state
@@ -405,6 +405,39 @@ export function Auth() {
               </BigButton>
             </form>
           )}
+        </Card>
+
+        {/* 1-Tap Realistic Sample Recovery Journey for Judges & First-Time Preview */}
+        <Card className="space-y-2.5 border-moss/25 bg-mossSoft/60 !p-4">
+          <div className="space-y-0.5">
+            <p className="text-xs font-extrabold text-moss">
+              {lang === "ml"
+                ? "ഉടൻ പരീക്ഷിച്ചു നോക്കാം · 18 ദിവസത്തെ സാമ്പിൾ കേസ്"
+                : "Instant preview · 18-day sample recovery journey"}
+            </p>
+            <p className="text-xs leading-relaxed text-slate">
+              {lang === "ml"
+                ? "രാജൻ നായർ (68, ഇടുപ്പ് ശസ്ത്രക്രിയ): ചലന പുരോഗതി ചാർട്ടുകൾ, ഡോക്ടറുടെ കുറിപ്പ്, ആഴ്ച 3 അൺലോക്ക്, PDF റിപ്പോർട്ട് എന്നിവ ഒറ്റ ടാപ്പിൽ കാണാം."
+                : "Explore Rajan Nair (68, post-hip ORIF) with 6 logged sessions, ROM & pain charts, physiotherapist note, Week 3 unlock, and clinician PDF."}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await loadSampleCase();
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="flex w-full items-center justify-center rounded-xl bg-moss py-3 text-xs font-bold text-white transition hover:bg-mossDark active:scale-[0.99] disabled:opacity-50"
+          >
+            {lang === "ml"
+              ? "സാമ്പിൾ വീണ്ടെടുക്കൽ കേസ് തുറക്കുക (Rajan Nair · Day 18)"
+              : "Open sample recovery case (Rajan Nair · Day 18)"}
+          </button>
         </Card>
       </div>
 
