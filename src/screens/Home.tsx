@@ -1,0 +1,469 @@
+import { useEffect, useState } from "react";
+import { BigButton, Card, LangToggle, RecoveryRing, Sheet, WeekStrip, t } from "../components/ui";
+import { Demo3D } from "../components/Demo3D";
+import {
+  IconBone,
+  IconCalendar,
+  IconChevronRight,
+  IconCube3D,
+  IconLock,
+  IconLogOut,
+  IconMail,
+  IconPlay,
+  IconPlus,
+  IconShield,
+  IconSpeaker,
+  IconUnlock,
+} from "../components/Icons";
+import { EXERCISE_ANATOMY } from "../data/anatomy";
+import { EXERCISES, itemToExercise } from "../data/exercises";
+import { sessionsFor, sessionsToday } from "../lib/db";
+import { speak } from "../lib/voice";
+import { useApp } from "../store";
+import type { Exercise, Session } from "../types";
+
+export function Home() {
+  const {
+    account,
+    cases,
+    patient,
+    plan,
+    lang,
+    setLang,
+    selectCase,
+    setScreen,
+    openAnatomy,
+    startSessionAt,
+    signOut,
+  } = useApp();
+  const [today, setToday] = useState<Session[]>([]);
+  const [recent, setRecent] = useState<Session[]>([]);
+  const [preview, setPreview] = useState<Exercise | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!patient?.id) {
+      setLoading(false);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    Promise.all([sessionsToday(patient.id), sessionsFor(patient.id, 30)])
+      .then(([tRows, rRows]) => {
+        if (!alive) return;
+        setToday(tRows);
+        setRecent(rRows);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [patient?.id]);
+
+  if (!patient || !plan) {
+    return (
+      <main className="mx-auto max-w-[440px] space-y-5 px-4 pb-28 pt-6">
+        <header className="flex items-center justify-between">
+          <h1 className="text-2xl font-extrabold text-ink">Motive</h1>
+          <div className="flex items-center gap-2">
+            <LangToggle lang={lang} onChange={setLang} />
+            <button
+              type="button"
+              onClick={signOut}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-line bg-white px-3 text-xs font-semibold text-ink"
+            >
+              <IconLogOut size={15} />
+              <span>{t("signOut", lang)}</span>
+            </button>
+          </div>
+        </header>
+        <Card className="space-y-4">
+          <h2 className="text-lg font-bold text-ink">
+            {lang === "ml" ? "സജീവ കേസുകൾ ഒന്നുമില്ല" : "No active rehab case yet"}
+          </h2>
+          <p className="text-sm text-slate">
+            {lang === "ml"
+              ? "നിങ്ങളുടെ പരിക്കിനനുസരിച്ചുള്ള പ്രതിമാസ വ്യായാമ പ്ലാൻ ലഭിക്കാൻ പുതിയ കേസ് തുടങ്ങുക."
+              : "Start a new case to connect your physiotherapist and get your 4-week recovery plan."}
+          </p>
+          <BigButton onClick={() => setScreen("case_new")}>
+            <IconPlus size={17} />
+            <span>{lang === "ml" ? "പുതിയ കേസ് തുടങ്ങുക" : "Start new case"}</span>
+          </BigButton>
+        </Card>
+      </main>
+    );
+  }
+
+  const isImmobilized = patient.phase === "immobilization";
+  const plannedRepsToday = plan.items.reduce((n, i) => n + i.reps * i.sets, 0);
+  const doneRepsToday = today.reduce(
+    (n, s) => n + s.logs.reduce((m, l) => m + l.completedReps, 0),
+    0
+  );
+  const todayPct = plannedRepsToday
+    ? Math.min(100, Math.round((doneRepsToday / plannedRepsToday) * 100))
+    : 0;
+  const doneToday = today.length > 0;
+  const totalReps30d = recent.reduce(
+    (n, s) => n + s.logs.reduce((m, l) => m + l.completedReps, 0),
+    0
+  );
+  const activeWeek = plan.activeWeek ?? 1;
+
+  const readSummaryAloud = () => {
+    speak(
+      isImmobilized
+        ? lang === "ml"
+          ? `നമസ്കാരം ${patient.name}. നിങ്ങളുടെ കേസ് ഇപ്പോൾ ഇമ്മൊബിലൈസേഷൻ വിശ്രമ ഘട്ടത്തിലാണ്. ഫിസിയോതെറാപ്പിസ്റ്റ് അനുമതി നൽകിയ ശേഷം വ്യായാമം തുടങ്ങാം.`
+          : `Hello ${patient.name}. Your case is currently in the immobilization phase. Active exercises stay paused until cleared by your physiotherapist.`
+        : lang === "ml"
+        ? `നമസ്കാരം ${patient.name}. ഇന്ന് ആഴ്ച ${activeWeek}-ലെ ${plan.items.length} വ്യായാമങ്ങൾ ഉണ്ട്. വേദന പരിശോധിച്ച് തുടങ്ങാം.`
+        : `Hello ${patient.name}. You have ${plan.items.length} exercises for Week ${activeWeek} today. Start with a quick pain check.`,
+      lang
+    );
+  };
+
+  return (
+    <main className="mx-auto max-w-[440px] space-y-5 px-4 pb-28 pt-5">
+      {/* Top Bar */}
+      <header className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-extrabold tracking-tight text-ink">
+            {patient.name}
+          </h1>
+          <p className="mt-0.5 truncate text-xs font-medium text-slate">
+            {patient.condition} · {t(patient.affectedSide, lang)}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={readSummaryAloud}
+            aria-label={lang === "ml" ? "ഇന്നത്തെ പ്ലാൻ കേൾക്കുക" : "Listen to today's plan"}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-moss hover:bg-paper"
+          >
+            <IconSpeaker size={18} />
+          </button>
+          <LangToggle lang={lang} onChange={setLang} />
+          <button
+            type="button"
+            onClick={signOut}
+            aria-label={t("signOut", lang)}
+            title={account ? `${account.name} (${t("signOut", lang)})` : t("signOut", lang)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-ink hover:bg-paper"
+          >
+            <IconLogOut size={17} />
+          </button>
+        </div>
+      </header>
+
+      {/* Case Switcher + New Case Action */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+          {cases.map((c) => {
+            const active = c.id === patient.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => void selectCase(c)}
+                className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? "border-ink bg-ink text-white"
+                    : "border-line bg-white text-slate hover:text-ink"
+                }`}
+              >
+                {c.condition.split(" - ")[0]}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={() => setScreen("case_new")}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-moss hover:bg-mossSoft"
+        >
+          <IconPlus size={14} />
+          <span>{lang === "ml" ? "പുതിയ കേസ്" : "New case"}</span>
+        </button>
+      </div>
+
+      {/* Connected Physiotherapist Status Bar */}
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white px-3.5 py-2.5 text-xs">
+        <div className="flex min-w-0 items-center gap-2 text-ink">
+          <IconMail size={15} className="shrink-0 text-moss" />
+          <span className="truncate font-medium">
+            {patient.therapistEmail
+              ? `${patient.therapistName || "Physiotherapist"} (${patient.therapistEmail})`
+              : lang === "ml"
+              ? "ഫിസിയോ ജിമെയിൽ ചേർത്തിട്ടില്ല"
+              : "No physiotherapist Gmail linked"}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setScreen("therapist")}
+          className="shrink-0 font-semibold text-moss underline underline-offset-2"
+        >
+          {lang === "ml" ? "മാറ്റുക" : "Manage"}
+        </button>
+      </div>
+
+      {/* 7-Day Adherence Strip */}
+      <WeekStrip sessions={recent} lang={lang} />
+
+      {/* Clinical Phase Gate: Immobilization Hold vs Mobilization Active Hero */}
+      {isImmobilized ? (
+        <section
+          aria-label={lang === "ml" ? "ഇമ്മൊബിലൈസേഷൻ മുന്നറിയിപ്പ്" : "Immobilization safety hold"}
+          className="space-y-4 rounded-2xl border-2 border-crimson/35 bg-crimsonSoft p-5 text-ink"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-crimson text-white">
+              <IconLock size={20} />
+            </div>
+            <div className="space-y-1">
+              <span className="inline-block rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-crimson border border-crimson/20">
+                {lang === "ml" ? "ഇമ്മൊബിലൈസേഷൻ ഘട്ടം" : "Immobilization Phase"}
+              </span>
+              <h2 className="text-lg font-extrabold leading-snug text-ink">
+                {lang === "ml"
+                  ? "വ്യായാമങ്ങൾ സുരക്ഷയ്ക്കായി ലോക്ക് ചെയ്തിരിക്കുന്നു"
+                  : "Active exercises are locked during immobilization"}
+              </h2>
+              <p className="text-sm leading-relaxed text-slate">
+                {lang === "ml"
+                  ? "എല്ലുകളും പേശികളും ശരിയായി കൂടുന്നതിന് ഈ ഘട്ടത്തിൽ വിശ്രമം ആവശ്യമാണ്. ഫിസിയോതെറാപ്പിസ്റ്റ് മൊബിലൈസേഷൻ ഘട്ടത്തിലേക്ക് മാറ്റിയ ശേഷം വ്യായാമം തുടങ്ങാം."
+                  : "Active movement is blocked while you are in the immobilization/cast phase to protect healing tissue. Your physiotherapist can clear mobilization when ready."}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BigButton variant="ghost" onClick={() => openAnatomy(plan.items[0]?.exerciseId)}>
+              <IconCube3D size={16} />
+              <span>{lang === "ml" ? "3D അനാട്ടമി കാണുക" : "View 3D anatomy"}</span>
+            </BigButton>
+            <BigButton variant="dark" onClick={() => setScreen("therapist")}>
+              <IconUnlock size={16} />
+              <span>{lang === "ml" ? "ഘട്ടം / പ്ലാൻ പരിശോധിക്കുക" : "Check clearance status"}</span>
+            </BigButton>
+          </div>
+        </section>
+      ) : (
+        <section className="space-y-4 rounded-2xl border border-moss/25 bg-moss p-5 text-white shadow-float">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0 space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white">
+                <IconCalendar size={13} />
+                <span>
+                  {lang === "ml"
+                    ? `ആഴ്ച ${activeWeek} · ${doneToday ? t("doneToday", lang) : t("notDoneToday", lang)}`
+                    : `Week ${activeWeek} of 4 · ${doneToday ? t("doneToday", lang) : t("notDoneToday", lang)}`}
+                </span>
+              </span>
+              <h2 className="text-xl font-extrabold leading-snug tracking-tight">
+                {plan.items.length} {t("exercises", lang)} · {plannedRepsToday} {t("rep", lang)}
+              </h2>
+              <p className="line-clamp-2 text-xs leading-relaxed text-white/80">
+                {plan.milestone}
+              </p>
+            </div>
+
+            <RecoveryRing
+              percent={todayPct}
+              size={82}
+              stroke={7}
+              label={lang === "ml" ? "ഇന്ന്" : "today"}
+              dark
+            />
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => startSessionAt()}
+              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-white px-4 py-3.5 text-[15px] font-bold text-ink transition hover:bg-paper active:scale-[0.99]"
+            >
+              <IconPlay size={16} className="text-moss" />
+              <span>
+                {doneToday
+                  ? lang === "ml"
+                    ? "വീണ്ടും തുടങ്ങാം"
+                    : "Start another session"
+                  : t("startSession", lang)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openAnatomy(plan.items[0]?.exerciseId)}
+              aria-label={lang === "ml" ? "3D ശരീരഘടന കാണുക" : "Open 3D Anatomy Guide"}
+              className="flex h-[50px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-semibold text-white hover:bg-white/15"
+            >
+              <IconCube3D size={17} />
+              <span>3D</span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between border-t border-white/15 pt-3 text-xs text-white/80">
+            <span>
+              {lang === "ml" ? "30 ദിവസത്തിൽ" : "30-day total"}:{" "}
+              <strong className="font-bold text-white tabular-nums">
+                {loading ? "..." : `${totalReps30d} ${t("rep", lang)}`}
+              </strong>
+            </span>
+            <span className="truncate pl-2">{plan.therapistName}</span>
+          </div>
+        </section>
+      )}
+
+      {/* Prescribed Routine Queue */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-bold tracking-tight text-ink">
+            {t("todayPlan", lang)}
+          </h2>
+          <button
+            type="button"
+            onClick={() => setScreen("therapist")}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-moss hover:underline"
+          >
+            <IconCalendar size={14} />
+            <span>{lang === "ml" ? "4 ആഴ്ച പ്ലാൻ" : "Monthly plan"}</span>
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {plan.items.map((item, idx) => {
+            const ex = itemToExercise(item, patient.affectedSide);
+            const anat = EXERCISE_ANATOMY[ex.id];
+            return (
+              <div
+                key={item.exerciseId}
+                className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-card"
+              >
+                <button
+                  type="button"
+                  onClick={() => setPreview(ex)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-xs font-extrabold text-moss tabular-nums">
+                    0{idx + 1}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[15px] font-bold text-ink">
+                      {ex.name[lang]}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate">
+                      {anat.activeSummary[lang]}
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate">
+                      <span className="rounded-md bg-mossSoft px-2 py-0.5 text-moss tabular-nums">
+                        {item.sets} × {item.reps} {t("rep", lang)}
+                      </span>
+                      <span className="tabular-nums">{ex.angle.targetAngle}°</span>
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openAnatomy(ex.id)}
+                  aria-label={`View 3D anatomy of ${ex.name.en}`}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink hover:bg-mossSoft hover:text-moss"
+                >
+                  <IconChevronRight size={17} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Clinical Safety Rule */}
+      <Card className="!p-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimsonSoft text-crimson">
+            <IconShield size={16} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-ink">
+              {lang === "ml"
+                ? "സുരക്ഷിത വ്യായാമ നിർദ്ദേശം (Maheshwari 7th Ed.)"
+                : "Clinical safety rule (Maheshwari 7th Ed.)"}
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-slate">
+              {lang === "ml"
+                ? "വളരെ പതുക്കെ, സ്വന്തം നിയന്ത്രണത്തിൽ മാത്രം ചലിപ്പിക്കുക. ഒടിഞ്ഞ സന്ധികളിൽ തിരുമ്മുകയോ ബലമായി വലിക്കുകയോ ചെയ്യരുത്."
+                : "Move very slowly within pain-free active range. Never massage or forcefully stretch a stiff post-fracture joint."}
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {/* Quick 3D Preview Native Dialog Sheet */}
+      <Sheet
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        title={preview?.name[lang]}
+        lang={lang}
+      >
+        {preview && (
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-moss">
+                  {EXERCISE_ANATOMY[preview.id].regionLabel[lang]}
+                </p>
+                <h3 className="text-xl font-extrabold tracking-tight text-ink">
+                  {preview.name[lang]}
+                </h3>
+              </div>
+              <span className="shrink-0 rounded-lg bg-mossSoft px-2.5 py-1 text-xs font-bold text-moss tabular-nums">
+                {preview.angle.targetAngle}°
+              </span>
+            </div>
+
+            <Demo3D exercise={preview} height={320} lang={lang} />
+
+            <div className="space-y-2 rounded-2xl border border-line bg-white p-4">
+              <div className="flex items-start gap-2.5">
+                <IconBone size={16} className="mt-0.5 shrink-0 text-slate" />
+                <p className="text-xs leading-relaxed text-slate">
+                  <strong className="text-ink">
+                    {lang === "ml" ? "എല്ലുകൾ: " : "Bones: "}
+                  </strong>
+                  {EXERCISE_ANATOMY[preview.id].clinical.bones[lang]}
+                </p>
+              </div>
+              <p className="text-xs leading-relaxed text-crimson">
+                <strong>{lang === "ml" ? "ശ്രദ്ധിക്കുക: " : "Precaution: "}</strong>
+                {EXERCISE_ANATOMY[preview.id].clinical.precaution[lang]}
+              </p>
+            </div>
+
+            {!isImmobilized && (
+              <BigButton
+                onClick={() => {
+                  const id = preview.id;
+                  setPreview(null);
+                  startSessionAt(id);
+                }}
+              >
+                <IconPlay size={16} />
+                <span>
+                  {lang === "ml" ? "ഈ വ്യായാമം തുടങ്ങാം" : "Practice this exercise"}
+                </span>
+              </BigButton>
+            )}
+          </div>
+        )}
+      </Sheet>
+    </main>
+  );
+}
+
+export { EXERCISES };

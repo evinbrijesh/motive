@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    background-color: #f7f7f5;
+    scroll-padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  body {
+    @apply bg-paper text-ink antialiased;
+    font-family: "Plus Jakarta Sans", "Noto Sans Malayalam", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    overscroll-behavior-y: contain;
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  :where(button, a[href], summary, select, label[for], [role="button"], [role="tab"]) {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(button:disabled, input:disabled, select:disabled, textarea:disabled) {
+    cursor: not-allowed;
+  }
+
+  :where(input, select, textarea) {
+    font: inherit;
+    font-size: max(1rem, 1em);
+  }
+
+  @media (pointer: coarse) {
+    :where(button, a[href], select, input:not([type="checkbox"], [type="radio"]), [role="button"], [role="tab"]) {
+      min-block-size: 44px;
+    }
+  }
+
+  :focus-visible {
+    outline: 2.5px solid #0f4c3a;
+    outline-offset: 2px;
+  }
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(17, 22, 26, 0.56);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

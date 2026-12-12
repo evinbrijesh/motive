@@ -1,0 +1,273 @@
+import { useMemo, useState } from "react";
+import { BigButton, Card, PainScale, t } from "../components/ui";
+import { ExerciseRunner } from "../components/ExerciseRunner";
+import { IconArrowLeft, IconLock, IconPhone, IconShield } from "../components/Icons";
+import { EXERCISES, itemToExercise } from "../data/exercises";
+import { db } from "../lib/db";
+import { speak } from "../lib/voice";
+import { useApp } from "../store";
+import type { ExerciseLog, PlanItem } from "../types";
+
+type Phase = "pain" | "run" | "painAfter" | "redflag";
+
+export function Session() {
+  const { patient, plan, lang, focusExerciseId, setScreen, setLastSession } = useApp();
+  const [phase, setPhase] = useState<Phase>("pain");
+  const [index, setIndex] = useState(0);
+  const [painBefore, setPainBefore] = useState<number | null>(null);
+  const [painAfter, setPainAfter] = useState<number | null>(null);
+  const [logs, setLogs] = useState<ExerciseLog[]>([]);
+  const [startedAt] = useState(Date.now());
+
+  const items: PlanItem[] = useMemo(() => {
+    if (!plan) return [];
+    if (!focusExerciseId) return plan.items;
+    const found = plan.items.find((i) => i.exerciseId === focusExerciseId);
+    if (found) {
+      return [found, ...plan.items.filter((i) => i.exerciseId !== focusExerciseId)];
+    }
+    const ex = EXERCISES[focusExerciseId];
+    return [{ exerciseId: ex.id, reps: ex.defaultReps, sets: ex.sets }];
+  }, [plan, focusExerciseId]);
+
+  if (!patient?.id || !plan || !items.length) return null;
+
+  // Enforce immobilization safety rule even if navigated directly
+  if (patient.phase === "immobilization") {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-6">
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => setScreen("home")}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-ink"
+            aria-label={t("backHome", lang)}
+          >
+            <IconArrowLeft size={18} />
+          </button>
+          <Card className="space-y-3 border-crimson/35 bg-crimsonSoft">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-crimson text-white">
+              <IconLock size={20} />
+            </div>
+            <h1 className="text-xl font-extrabold text-ink">
+              {lang === "ml"
+                ? "ഇമ്മൊബിലൈസേഷൻ ഘട്ടത്തിൽ വ്യായാമം അനുവദനീയമല്ല"
+                : "Exercises paused during immobilization"}
+            </h1>
+            <p className="text-sm leading-relaxed text-slate">
+              {lang === "ml"
+                ? "ഫിസിയോതെറാപ്പിസ്റ്റ് മൊബിലൈസേഷൻ അനുമതി നൽകിയ ശേഷം മാത്രം വ്യായാമം തുടങ്ങുക."
+                : "Motive locks active sessions until your physiotherapist switches your case to mobilization."}
+            </p>
+          </Card>
+        </div>
+        <BigButton onClick={() => setScreen("home")}>{t("backHome", lang)}</BigButton>
+      </main>
+    );
+  }
+
+  const save = async (finalPain: number, redFlag: boolean) => {
+    const session = {
+      patientId: patient.id!,
+      startedAt,
+      endedAt: Date.now(),
+      painBefore: painBefore ?? 0,
+      painAfter: finalPain,
+      redFlag,
+      logs,
+      note: redFlag
+        ? "Patient reported high or rising pain; session stopped."
+        : undefined,
+    };
+    const id = await db.sessions.add(session);
+    setLastSession({ ...session, id }, redFlag);
+    setScreen("summary");
+  };
+
+  if (phase === "pain") {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-5">
+        <div className="space-y-5">
+          <header className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setScreen("home")}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-white text-ink"
+              aria-label={t("backHome", lang)}
+            >
+              <IconArrowLeft size={18} />
+            </button>
+            <span className="rounded-lg bg-mossSoft px-3 py-1 text-xs font-bold text-moss">
+              {lang === "ml" ? "ഘട്ടം 1 / 3 · വേദന പരിശോധന" : "Step 1 of 3 · Pain check"}
+            </span>
+            <div className="w-10" />
+          </header>
+
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+              {t("painTitle", lang)}
+            </h1>
+            <p className="mt-1 text-sm text-slate">
+              {items.length} {t("exercises", lang)} · {plan.therapistName}
+            </p>
+          </div>
+
+          <Card>
+            <PainScale value={painBefore} onChange={setPainBefore} lang={lang} />
+          </Card>
+
+          <p className="px-1 text-xs leading-relaxed text-slate">
+            {lang === "ml"
+              ? "വേദന 7 അല്ലെങ്കിൽ അതിൽ കൂടുതലാണെങ്കിൽ ഇന്ന് വ്യായാമം തുടങ്ങില്ല. സുരക്ഷയ്ക്കായി ഫിസിയോതെറാപ്പിസ്റ്റിനെ വിളിക്കാം."
+              : "If pain is 7 or above, Motive stops today's session so you can call your physiotherapist."}
+          </p>
+        </div>
+
+        <div className="pt-6">
+          <BigButton
+            disabled={painBefore === null}
+            onClick={() => {
+              if (painBefore !== null && painBefore >= 7) {
+                setPhase("redflag");
+                return;
+              }
+              speak(
+                lang === "ml"
+                  ? "വേദന സുരക്ഷിത പരിധിയിലാണ്. 3D ചലനം കാണാം."
+                  : "Pain level is safe. Let's review the 3D demonstration.",
+                lang
+              );
+              setPhase("run");
+            }}
+          >
+            {t("startSession", lang)}
+          </BigButton>
+        </div>
+      </main>
+    );
+  }
+
+  if (phase === "run") {
+    const item = items[index];
+    const exercise = itemToExercise(item, patient.affectedSide);
+    return (
+      <ExerciseRunner
+        key={`${item.exerciseId}-${index}`}
+        exercise={exercise}
+        reps={item.reps}
+        sets={item.sets}
+        lang={lang}
+        stepIndex={index}
+        totalSteps={items.length}
+        onDone={(log, stopped) => {
+          const next = [...logs, log];
+          setLogs(next);
+          if (stopped && log.completedReps === 0) {
+            setPhase("painAfter");
+            return;
+          }
+          if (index + 1 < items.length) setIndex(index + 1);
+          else setPhase("painAfter");
+        }}
+      />
+    );
+  }
+
+  if (phase === "painAfter") {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-5">
+        <div className="space-y-5">
+          <div className="flex justify-center">
+            <span className="rounded-lg bg-mossSoft px-3 py-1 text-xs font-bold text-moss">
+              {lang === "ml" ? "അവസാന ഘട്ടം · വേദന പരിശോധന" : "Final step · Post-check"}
+            </span>
+          </div>
+
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+              {t("painAfter", lang)}
+            </h1>
+            <p className="mt-1 text-sm text-slate">
+              {lang === "ml"
+                ? `മുൻപ് രേഖപ്പെടുത്തിയത്: ${painBefore ?? 0}/10`
+                : `Before session: ${painBefore ?? 0}/10`}
+            </p>
+          </div>
+
+          <Card>
+            <PainScale value={painAfter} onChange={setPainAfter} lang={lang} />
+          </Card>
+        </div>
+
+        <div className="pt-6">
+          <BigButton
+            disabled={painAfter === null}
+            onClick={() => {
+              const p = painAfter ?? 0;
+              const rose = p - (painBefore ?? 0) >= 3;
+              const red = p >= 7 || rose;
+              if (red) {
+                setPhase("redflag");
+                speak(
+                  lang === "ml"
+                    ? "ഇന്ന് വ്യായാമം നിർത്തുക. ഫിസിയോതെറാപ്പിസ്റ്റിനെ വിളിക്കുക."
+                    : "Please stop today and call your physiotherapist.",
+                  lang
+                );
+                void save(p, true);
+                return;
+              }
+              speak(
+                lang === "ml"
+                  ? "നന്നായി. ഇന്നത്തെ വ്യായാമം പൂർത്തിയായി."
+                  : "Well done. Today's session is complete.",
+                lang
+              );
+              void save(p, false);
+            }}
+          >
+            {t("finish", lang)}
+          </BigButton>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-8">
+      <div className="space-y-5">
+        <div className="rounded-2xl bg-crimson p-6 text-white">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/15">
+            <IconShield size={24} />
+          </div>
+          <h1 className="mt-4 text-2xl font-extrabold tracking-tight">
+            {t("redFlagTitle", lang)}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-white/90">
+            {t("redFlagBody", lang)}
+          </p>
+        </div>
+
+        <a
+          href={`tel:${patient.therapistPhone || plan.therapistName}`}
+          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-white py-4 text-base font-bold text-ink shadow-card"
+        >
+          <IconPhone size={18} className="text-crimson" />
+          <span>
+            {t("callCard", lang)} · {plan.therapistName}
+          </span>
+        </a>
+
+        <p className="text-center text-xs text-slate">
+          {lang === "ml"
+            ? "ഇന്നത്തെ വേദനയും വിവരങ്ങളും റിപ്പോർട്ടിൽ സുരക്ഷിതമായി രേഖപ്പെടുത്തിയിട്ടുണ്ട്."
+            : "Today's pain reading has been logged for your physiotherapist."}
+        </p>
+      </div>
+
+      <BigButton variant="ghost" onClick={() => setScreen("summary")}>
+        {t("summaryTitle", lang)}
+      </BigButton>
+    </main>
+  );
+}
