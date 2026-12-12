@@ -1,0 +1,19 @@
+{
+  "name": "Motive",
+  "short_name": "Motive",
+  "description": "Malayalam-first home physiotherapy guidance with camera movement checks",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FDFBF7",
+  "theme_color": "#0F6B4F",
+  "lang": "ml",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0F6B4F"/>
+  <!-- A leg bending: hip, knee, ankle, with the knee angle marked. -->
+  <path d="M150 360 L236 360 L296 250" stroke="#FDFBF7" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="150" cy="360" r="18" fill="#FDFBF7"/>
+  <circle cx="236" cy="360" r="18" fill="#FDFBF7"/>
+  <path d="M236 360 A 60 60 0 0 1 290 320" stroke="#B45309" stroke-width="12" fill="none" stroke-linecap="round"/>
+</svg>
