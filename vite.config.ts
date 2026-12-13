@@ -10,19 +10,27 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icon.svg"],
+      includeAssets: ["icon.svg", "icons/*.png"],
       manifest: false, // public/manifest.webmanifest is hand-written
       workbox: {
-        // The app shell, plus the pose model and wasm so a session works with
-        // no network. Open the app once on wifi before the demo; after that
-        // it runs offline.
+        // The app shell, 3D model, icons, and bundled MediaPipe WASM/model so a
+        // deployed HTTPS link works fully offline on mobile after first open.
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
-        globPatterns: ["**/*.{js,css,html,svg,webmanifest,woff2,glb}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,webmanifest,woff2,glb,wasm,task}"],
+        globIgnores: ["**/vision_wasm_nosimd_*"],
         navigateFallback: "/index.html",
         runtimeCaching: [
+          {
+            urlPattern: /\/mediapipe\/.*/i,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "motive-mediapipe-v1",
+              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 90 },
+            },
+          },
           {
             urlPattern: /\/models\/.*\.glb$/i,
             handler: "CacheFirst",

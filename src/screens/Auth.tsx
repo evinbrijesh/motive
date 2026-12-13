@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { BigButton, Card, FormField, LangToggle, t } from "../components/ui";
+import { InstallBanner } from "../components/InstallBanner";
 import { IconEye, IconEyeOff, IconPhone, IconShield, IconUser } from "../components/Icons";
 import { signInAccount, signUpAccount } from "../lib/db";
 import { speak } from "../lib/voice";
@@ -441,11 +442,14 @@ export function Auth() {
         </Card>
       </div>
 
-      <p className="mt-6 text-center text-xs text-slate">
-        {lang === "ml"
-          ? "എല്ലാ അക്കൗണ്ടുകളും ആരോഗ്യ വിവരങ്ങളും ഈ ഫോണിൽ തന്നെ സുരക്ഷിതമായി സൂക്ഷിക്കുന്നു."
-          : "Accounts, cases, and session records are stored locally on this device."}
-      </p>
+      <div className="mt-6 space-y-3">
+        <InstallBanner lang={lang} />
+        <p className="text-center text-xs text-slate">
+          {lang === "ml"
+            ? "എല്ലാ അക്കൗണ്ടുകളും ആരോഗ്യ വിവരങ്ങളും ഈ ഫോണിൽ തന്നെ സുരക്ഷിതമായി സൂക്ഷിക്കുന്നു."
+            : "Accounts, cases, and session records are stored locally on this device."}
+        </p>
+      </div>
     </main>
   );
 }

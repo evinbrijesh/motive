@@ -9,9 +9,11 @@ if ("caches" in window) {
   void caches.delete("motive-3d-models-v4").catch(() => {});
 }
 if ("serviceWorker" in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloaded) return;
+    // Only auto-reload when upgrading an existing SW, never during first-time install
+    if (!hadController || reloaded) return;
     reloaded = true;
     window.location.reload();
   });

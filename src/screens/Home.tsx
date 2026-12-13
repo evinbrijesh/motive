@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BigButton, Card, LangToggle, RecoveryRing, Sheet, WeekStrip, t } from "../components/ui";
 import { Demo3D } from "../components/Demo3D";
 import { FamilyVoiceCard } from "../components/FamilyVoiceCard";
+import { InstallBanner } from "../components/InstallBanner";
 import { MilestoneJourney } from "../components/MilestoneJourney";
 import { VoiceAssistantSheet } from "../components/VoiceOverlay";
 import {
@@ -59,7 +60,7 @@ export function Home() {
     }
     let alive = true;
     setLoading(true);
-    Promise.all([sessionsToday(patient.id), sessionsFor(patient.id, 30)])
+    Promise.all([sessionsToday(patient.id), sessionsFor(patient.id, 365)])
       .then(([tRows, rRows]) => {
         if (!alive) return;
         setToday(tRows);
@@ -391,7 +392,7 @@ export function Home() {
 
           <div className="flex items-center justify-between border-t border-white/15 pt-3 text-xs text-white/80">
             <span>
-              {lang === "ml" ? "30 ദിവസത്തിൽ" : "30-day total"}:{" "}
+              {lang === "ml" ? "ആകെ രേഖപ്പെടുത്തിയത്" : "Recorded total"}:{" "}
               <strong className="font-bold text-white tabular-nums">
                 {loading ? "..." : `${totalReps30d} ${t("rep", lang)}`}
               </strong>
@@ -489,6 +490,8 @@ export function Home() {
           </div>
         </div>
       </Card>
+
+      <InstallBanner lang={lang} />
 
       <VoiceAssistantSheet
         open={voiceOpen}

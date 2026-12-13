@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Auth } from "./screens/Auth";
 import { Setup } from "./screens/Setup";
 import { Home } from "./screens/Home";
@@ -16,14 +16,28 @@ import { loadRecordedManifest, voicesReady } from "./lib/voice";
 export default function App() {
   const booted = useApp((s) => s.booted);
   const screen = useApp((s) => s.screen);
+  const lang = useApp((s) => s.lang);
   const seniorMode = useApp((s) => s.seniorMode);
   const bootstrap = useApp((s) => s.bootstrap);
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== "undefined" && !navigator.onLine
+  );
 
   useEffect(() => {
     void voicesReady();
     void loadRecordedManifest();
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    const sync = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("senior-mode", seniorMode);
@@ -48,6 +62,16 @@ export default function App() {
   return (
     <div className="min-h-dvh bg-paper text-ink">
       <VoiceCaptionBar />
+      {offline && screen !== "session" && (
+        <div
+          role="status"
+          className="bg-ink px-3 py-1.5 text-center text-[11px] font-semibold text-white"
+        >
+          {lang === "ml"
+            ? "ഓഫ്‌ലൈൻ മോഡ്: സംരക്ഷിച്ച വ്യായാമങ്ങളും 3D മോഡലും പ്രവർത്തിക്കുന്നു"
+            : "Offline mode: local 3D exercises, voice captions, and saving remain active"}
+        </div>
+      )}
       {screen === "auth" && <Auth />}
       {screen === "case_new" && <Setup />}
       {screen === "home" && <Home />}

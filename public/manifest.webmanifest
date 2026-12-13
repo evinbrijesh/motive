@@ -1,19 +1,40 @@
 {
+  "id": "/",
   "name": "Motive",
   "short_name": "Motive",
-  "description": "Malayalam-first home physiotherapy guidance with camera movement checks",
+  "description": "Malayalam-first home physiotherapy guidance with 3D exercise demos and camera movement checks",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FDFBF7",
-  "theme_color": "#0F6B4F",
+  "background_color": "#F7F7F5",
+  "theme_color": "#0F4C3A",
   "lang": "ml",
+  "categories": ["health", "medical"],
   "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
