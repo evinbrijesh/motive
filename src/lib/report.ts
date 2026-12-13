@@ -170,7 +170,7 @@ export async function shareReport(
   patient: Patient,
   plan: Plan,
   sessions: Session[]
-): Promise<"shared" | "downloaded"> {
+): Promise<"shared" | "downloaded" | "cancelled"> {
   const doc = buildReport(patient, plan, sessions);
   const blob = doc.output("blob");
   const file = new File([blob], `motive-report-${Date.now()}.pdf`, {
@@ -189,8 +189,15 @@ export async function shareReport(
         text: `${patient.name} - home exercise report`,
       });
       return "shared";
-    } catch {
-      /* user cancelled, fall through to download */
+    } catch (err) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        (err as { name?: string }).name === "AbortError"
+      ) {
+        return "cancelled";
+      }
+      /* fall through to download on non-abort share failures */
     }
   }
   doc.save(file.name);

@@ -74,6 +74,10 @@ export function Summary() {
     setBusy(true);
     const res = await shareReport(patient, plan, allSessions);
     setBusy(false);
+    if (res === "cancelled") {
+      setMsg("");
+      return;
+    }
     setMsg(
       res === "shared"
         ? lang === "ml"
@@ -86,7 +90,7 @@ export function Summary() {
   };
 
   return (
-    <main className="mx-auto max-w-[440px] space-y-5 px-4 pb-12 pt-6">
+    <main className="mx-auto max-w-[440px] space-y-5 px-4 pb-24 pt-6">
       <header className="text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-mossSoft text-moss">
           <IconCheck size={24} />

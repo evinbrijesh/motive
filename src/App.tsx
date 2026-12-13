@@ -9,11 +9,14 @@ import { Progress } from "./screens/Progress";
 import { Therapist } from "./screens/Therapist";
 import { Lab } from "./screens/Lab";
 import { BottomNav } from "./components/BottomNav";
-import { VoiceCaptionBar } from "./components/VoiceOverlay";
-import { useApp } from "./store";
+import { GlobalVoiceAssistant, VoiceCaptionBar } from "./components/VoiceOverlay";
+import { handleHistoryPop, useApp } from "./store";
 import { loadRecordedManifest, voicesReady } from "./lib/voice";
 
 export default function App() {
+  const isLab =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("lab");
   const booted = useApp((s) => s.booted);
   const screen = useApp((s) => s.screen);
   const lang = useApp((s) => s.lang);
@@ -24,10 +27,20 @@ export default function App() {
   );
 
   useEffect(() => {
+    if (isLab) return;
     void voicesReady();
     void loadRecordedManifest();
     void bootstrap();
-  }, [bootstrap]);
+  }, [bootstrap, isLab]);
+
+  useEffect(() => {
+    if (isLab) return;
+    const onPopState = (e: PopStateEvent) => {
+      handleHistoryPop(e.state);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [isLab]);
 
   useEffect(() => {
     const sync = () => setOffline(!navigator.onLine);
@@ -43,7 +56,14 @@ export default function App() {
     document.documentElement.classList.toggle("senior-mode", seniorMode);
   }, [seniorMode]);
 
-  if (new URLSearchParams(window.location.search).has("lab")) return <Lab />;
+  useEffect(() => {
+    if (screen !== "session") {
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (meta) meta.content = "#F7F7F5";
+    }
+  }, [screen]);
+
+  if (isLab) return <Lab />;
 
   if (!booted) {
     return (
@@ -80,6 +100,7 @@ export default function App() {
       {screen === "summary" && <Summary />}
       {screen === "progress" && <Progress />}
       {screen === "therapist" && <Therapist />}
+      <GlobalVoiceAssistant />
       {showNav && <BottomNav />}
     </div>
   );

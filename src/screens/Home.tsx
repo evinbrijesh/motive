@@ -4,7 +4,7 @@ import { Demo3D } from "../components/Demo3D";
 import { FamilyVoiceCard } from "../components/FamilyVoiceCard";
 import { InstallBanner } from "../components/InstallBanner";
 import { MilestoneJourney } from "../components/MilestoneJourney";
-import { VoiceAssistantSheet } from "../components/VoiceOverlay";
+import { openVoiceCompanion, setVoiceCompanionOverrides } from "../components/VoiceOverlay";
 import {
   IconBone,
   IconCalendar,
@@ -55,7 +55,6 @@ export function Home() {
   const [today, setToday] = useState<Session[]>([]);
   const [recent, setRecent] = useState<Session[]>([]);
   const [preview, setPreview] = useState<Exercise | null>(null);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [showFullHome, setShowFullHome] = useState(false);
   const [toolNotice, setToolNotice] = useState("");
   const [loading, setLoading] = useState(true);
@@ -80,6 +79,32 @@ export function Home() {
       alive = false;
     };
   }, [patient?.id]);
+
+  useEffect(() => {
+    if (!patient || !plan) {
+      setVoiceCompanionOverrides(null);
+      return;
+    }
+    const evalM = evaluateMilestones(plan, recent);
+    const w = plan.activeWeek ?? 1;
+    const immobilized = patient.phase === "immobilization";
+    const summary = immobilized
+      ? lang === "ml"
+        ? `നമസ്കാരം ${patient.name}. നിങ്ങളുടെ കേസ് ഇപ്പോൾ ഇമ്മൊബിലൈസേഷൻ വിശ്രമ ഘട്ടത്തിലാണ്. ഫിസിയോതെറാപ്പിസ്റ്റ് അനുമതി നൽകിയ ശേഷം വ്യായാമം തുടങ്ങാം.`
+        : `Hello ${patient.name}. Your case is currently in the immobilization phase. Active exercises stay paused until cleared by your physiotherapist.`
+      : lang === "ml"
+      ? `നമസ്കാരം ${patient.name}. ഇന്ന് ആഴ്ച ${w}-ലെ ${plan.items.length} വ്യായാമങ്ങൾ ഉണ്ട്. ${evalM.healthierMessage.ml}`
+      : `Hello ${patient.name}. You have ${plan.items.length} exercises for Week ${w} today. ${evalM.healthierMessage.en}`;
+
+    setVoiceCompanionOverrides({
+      milestoneSpeech: evalM.healthierMessage[lang],
+      summarySpeech: summary,
+      onStartSession: () => startSessionAt(),
+      onOpenProgress: () => setScreen("progress"),
+      onOpenAnatomy: () => openAnatomy(plan.items[0]?.exerciseId),
+    });
+    return () => setVoiceCompanionOverrides(null);
+  }, [patient, plan, recent, lang, startSessionAt, setScreen, openAnatomy]);
 
   if (!patient || !plan) {
     return (
@@ -191,7 +216,7 @@ export function Home() {
           </button>
           <button
             type="button"
-            onClick={() => setVoiceOpen(true)}
+            onClick={openVoiceCompanion}
             aria-label={lang === "ml" ? "മലയാളം ശബ്ദ സഹായി" : "Open voice assistant"}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-moss/30 bg-mossSoft px-3 text-xs font-bold text-moss hover:bg-moss hover:text-white"
           >
@@ -587,18 +612,6 @@ export function Home() {
           <InstallBanner lang={lang} />
         </>
       )}
-
-      <VoiceAssistantSheet
-        open={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
-        lang={lang}
-        milestoneSpeech={milestoneEval.healthierMessage[lang]}
-        summarySpeech={summarySpeechText}
-        isImmobilized={isImmobilized}
-        onStartSession={() => startSessionAt()}
-        onOpenProgress={() => setScreen("progress")}
-        onOpenAnatomy={() => openAnatomy(plan.items[0]?.exerciseId)}
-      />
 
       {/* Quick 3D Preview Native Dialog Sheet */}
       <Sheet

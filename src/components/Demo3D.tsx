@@ -1,4 +1,4 @@
-import { Component, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -212,8 +212,8 @@ function createMonochromeRedMaterial(
   side: Side,
   maxAnisotropy: number
 ): { material: THREE.MeshPhysicalMaterial; uniforms: ShaderUniforms } {
-  // Upgrade to MeshPhysicalMaterial preserving the 4K H-Series PBR maps
-  // (7.1 MB normal map + albedo + metallic-roughness) with crisp studio relief.
+  // Upgrade to MeshPhysicalMaterial preserving the 5.6 MB compressed GLB's PBR maps
+  // (normal map + albedo + metallic-roughness) with crisp studio relief.
   const mat = new THREE.MeshPhysicalMaterial({
     map: baseMat.map,
     normalMap: baseMat.normalMap,
@@ -710,7 +710,28 @@ function StudioEnvironment() {
   return null;
 }
 
-export function SceneLighting() {
+function isCoarsePointerDevice(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(pointer: coarse)").matches)
+  );
+}
+
+function WebGLContextGuard({ onLost }: { onLost: () => void }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    const canvas = gl.domElement;
+    const handleLost = (e: Event) => {
+      e.preventDefault();
+      onLost();
+    };
+    canvas.addEventListener("webglcontextlost", handleLost);
+    return () => canvas.removeEventListener("webglcontextlost", handleLost);
+  }, [gl, onLost]);
+  return null;
+}
+
+export function SceneLighting({ shadowSize = 2048 }: { shadowSize?: number }) {
   return (
     <>
       <color attach="background" args={["#0A0C0F"]} />
@@ -722,8 +743,8 @@ export function SceneLighting() {
         intensity={2.4}
         color="#FFFFFF"
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
+        shadow-mapSize-width={shadowSize}
+        shadow-mapSize-height={shadowSize}
         shadow-bias={-0.0004}
         shadow-normalBias={0.015}
         shadow-camera-left={-1.2}
@@ -1226,6 +1247,8 @@ export function Demo3D({
   const [tempo, setTempo] = useState<0.5 | 1>(1);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const handleContextLost = useCallback(() => setFailed(true), []);
+  const mobileGpu = useMemo(() => isCoarsePointerDevice(), []);
 
   const anatomy = EXERCISE_ANATOMY[exercise.id];
   const sideSign = exercise.side === "left" ? -1 : 1;
@@ -1328,7 +1351,7 @@ export function Demo3D({
       <CanvasErrorBoundary fallback={fallbackView}>
         <Canvas
           shadows
-          dpr={[1, 2]}
+          dpr={mobileGpu ? [1, 1.5] : [1, 2]}
           camera={{ fov: 32, near: 0.03, far: 12, position: [0, 0.25, 0.7] }}
           gl={{
             antialias: true,
@@ -1336,7 +1359,8 @@ export function Demo3D({
             toneMappingExposure: 1.18,
           }}
         >
-          <SceneLighting />
+          <WebGLContextGuard onLost={handleContextLost} />
+          <SceneLighting shadowSize={mobileGpu ? 1024 : 2048} />
           <SculptedEcorcheRig
             exercise={exercise}
             playing={playing}
@@ -1350,7 +1374,7 @@ export function Demo3D({
         </Canvas>
       </CanvasErrorBoundary>
 
-      {/* Loading state while 12MB sculpted GLB loads into WebGL */}
+      {/* Loading state while 5.6 MB sculpted GLB loads into WebGL */}
       {!ready && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#11161A]/95 text-white">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/25 border-t-[#C81E1E]" />

@@ -2,6 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./lib/pwaInstall";
+import { scheduleOfflineWarmup } from "./lib/offlineWarmup";
 
 // Purge legacy cached low-poly 3D model bundles and reload cleanly once a fresh SW activates
 if ("caches" in window) {
@@ -18,6 +20,8 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
 }
+
+scheduleOfflineWarmup();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

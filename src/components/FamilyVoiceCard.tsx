@@ -36,19 +36,40 @@ export function FamilyVoiceCard({
   const [error, setError] = useState("");
 
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const discardOnStopRef = useRef(false);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startTimeRef = useRef<number>(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const senderNameRef = useRef(senderName);
+  senderNameRef.current = senderName;
+  const relationRef = useRef(relation);
+  relationRef.current = relation;
 
   useEffect(() => {
     let alive = true;
+    discardOnStopRef.current = false;
     void familyVoicesFor(patientId).then((rows) => {
       if (alive) setNotes(rows);
     });
     return () => {
       alive = false;
-      if (timerRef.current) clearInterval(timerRef.current);
+      discardOnStopRef.current = true;
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      recorderRef.current = null;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current = null;
@@ -83,7 +104,23 @@ export function FamilyVoiceCard({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
+      if (discardOnStopRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const preferredTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+      ];
+      const mimeType =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? preferredTypes.find((t) => MediaRecorder.isTypeSupported(t))
+          : undefined;
+      const rec = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       chunksRef.current = [];
       startTimeRef.current = Date.now();
       setElapsed(0);
@@ -93,25 +130,42 @@ export function FamilyVoiceCard({
       };
       rec.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, {
-          type: rec.mimeType || "audio/webm",
-        });
-        const durationSec = Math.max(
-          1,
-          Math.round((Date.now() - startTimeRef.current) / 1000)
-        );
-        const audioDataUrl = await blobToDataUrl(blob);
-        const saved = await saveFamilyVoice({
-          patientId,
-          senderName:
-            senderName.trim() || (lang === "ml" ? "കുടുംബാംഗം" : "Family member"),
-          relation: relation.trim() || (lang === "ml" ? "കുടുംബം" : "Family"),
-          audioDataUrl,
-          durationSec,
-        });
-        setNotes((prev) => [saved, ...prev]);
-        setSenderName("");
-        setShowRecorder(false);
+        if (streamRef.current === stream) streamRef.current = null;
+        if (recorderRef.current === rec) recorderRef.current = null;
+        if (discardOnStopRef.current) return;
+
+        try {
+          const blob = new Blob(chunksRef.current, {
+            type: rec.mimeType || mimeType || "audio/webm",
+          });
+          const durationSec = Math.max(
+            1,
+            Math.round((Date.now() - startTimeRef.current) / 1000)
+          );
+          const audioDataUrl = await blobToDataUrl(blob);
+          const saved = await saveFamilyVoice({
+            patientId,
+            senderName:
+              senderNameRef.current.trim() ||
+              (lang === "ml" ? "കുടുംബാംഗം" : "Family member"),
+            relation:
+              relationRef.current.trim() || (lang === "ml" ? "കുടുംബം" : "Family"),
+            audioDataUrl,
+            durationSec,
+          });
+          if (discardOnStopRef.current) return;
+          setNotes((prev) => [saved, ...prev]);
+          setSenderName("");
+          setShowRecorder(false);
+        } catch {
+          if (!discardOnStopRef.current) {
+            setError(
+              lang === "ml"
+                ? "ശബ്ദ സന്ദേശം സേവ് ചെയ്യാനായില്ല (സ്റ്റോറേജ് നിറഞ്ഞിരിക്കാം)."
+                : "Could not save voice note. Device storage may be full."
+            );
+          }
+        }
       };
 
       recorderRef.current = rec;
@@ -123,6 +177,10 @@ export function FamilyVoiceCard({
         if (sec >= 15) stopRecording();
       }, 250);
     } catch {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      recorderRef.current = null;
+      setRecording(false);
       setError(
         lang === "ml"
           ? "മൈക്രോഫോൺ അനുമതി ലഭിച്ചില്ല."

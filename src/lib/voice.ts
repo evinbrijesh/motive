@@ -41,9 +41,12 @@ let lastText = "";
 let interimText = "";
 let activeLang: Lang = "ml";
 let current: SpeechSynthesisUtterance | null = null;
+let activeAudio: HTMLAudioElement | null = null;
 let captionTimer: ReturnType<typeof setTimeout> | null = null;
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let activeRecognition: Recognition | null = null;
+let activeSarvamCancel: (() => void) | null = null;
+let sarvamSpeakToken = 0;
 
 const RECORDED = new Set<string>();
 const listeners = new Set<VoiceListener>();
@@ -97,8 +100,7 @@ function pickVoice(lang: Lang): SpeechSynthesisVoice | undefined {
   const want = lang === "ml" ? "ml" : "en";
   return (
     cachedVoices.find((v) => v.lang.toLowerCase().startsWith(want === "ml" ? "ml" : "en-in")) ??
-    cachedVoices.find((v) => v.lang.toLowerCase().startsWith(want)) ??
-    cachedVoices.find((v) => v.lang.toLowerCase().startsWith("hi"))
+    cachedVoices.find((v) => v.lang.toLowerCase().startsWith(want))
   );
 }
 
@@ -118,6 +120,7 @@ export function setVoiceEnabled(on: boolean) {
 }
 
 export function stopSpeaking() {
+  sarvamSpeakToken++;
   if (captionTimer) {
     clearTimeout(captionTimer);
     captionTimer = null;
@@ -126,9 +129,12 @@ export function stopSpeaking() {
     window.speechSynthesis.cancel();
   }
   current = null;
-  if (typeof document !== "undefined") {
-    const a = document.querySelectorAll<HTMLAudioElement>("audio[data-motive]");
-    a.forEach((el) => el.pause());
+  if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
+    activeAudio.pause();
+    activeAudio.currentTime = 0;
+    activeAudio = null;
   }
   if (speaking) {
     speaking = false;
@@ -155,13 +161,19 @@ export function speak(text: string, lang: Lang = "ml", phraseId?: string): void 
 
   if (phraseId && RECORDED.has(phraseId)) {
     const audio = new Audio(`/audio/ml/${phraseId}.mp3`);
-    audio.dataset.motive = "1";
+    activeAudio = audio;
     audio.onended = () => {
+      if (activeAudio === audio) activeAudio = null;
       if (captionTimer) clearTimeout(captionTimer);
       speaking = false;
       emitVoice();
     };
-    void audio.play().catch(() => speakWithTts(text, lang));
+    void audio.play().catch(() => {
+      if (activeAudio === audio) {
+        activeAudio = null;
+        speakWithTts(text, lang);
+      }
+    });
     return;
   }
   speakWithTts(text, lang);
@@ -331,6 +343,11 @@ export function matchIntent(transcript: string): HelpIntent | null {
 }
 
 export function stopListening(): void {
+  if (activeSarvamCancel) {
+    const cancel = activeSarvamCancel;
+    activeSarvamCancel = null;
+    cancel();
+  }
   if (activeRecognition) {
     try {
       activeRecognition.stop();
@@ -346,8 +363,23 @@ export function stopListening(): void {
   }
 }
 
+export type SpeechErrorCode =
+  | "unsupported"
+  | "not-allowed"
+  | "service-not-allowed"
+  | "network"
+  | "no-speech"
+  | "audio-capture"
+  | "aborted"
+  | "start-failed"
+  | string;
+
 export function listenOnce(
-  onResult: (intent: HelpIntent | null, transcript: string) => void,
+  onResult: (
+    intent: HelpIntent | null,
+    transcript: string,
+    error?: SpeechErrorCode
+  ) => void,
   lang: Lang = "ml",
   onInterim?: (partial: string) => void
 ): void {
@@ -357,7 +389,7 @@ export function listenOnce(
   const Ctor =
     (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
   if (!Ctor) {
-    onResult(null, "");
+    onResult(null, "", "unsupported");
     return;
   }
 
@@ -376,14 +408,18 @@ export function listenOnce(
   let done = false;
   let bestTranscript = "";
 
-  const finish = (intent: HelpIntent | null, tx: string) => {
+  const finish = (
+    intent: HelpIntent | null,
+    tx: string,
+    error?: SpeechErrorCode
+  ) => {
     if (done) return;
     done = true;
     activeRecognition = null;
     listening = false;
     interimText = "";
     emitVoice();
-    onResult(intent, tx);
+    onResult(intent, tx, error);
   };
 
   rec.onresult = (e: any) => {
@@ -399,13 +435,16 @@ export function listenOnce(
       finish(hit, bestTranscript);
     }
   };
-  rec.onerror = () => finish(matchIntent(bestTranscript), bestTranscript);
+  rec.onerror = (e: any) => {
+    const err = typeof e?.error === "string" ? e.error : "error";
+    finish(matchIntent(bestTranscript), bestTranscript, err);
+  };
   rec.onend = () => finish(matchIntent(bestTranscript), bestTranscript);
 
   try {
     rec.start();
   } catch {
-    finish(null, "");
+    finish(null, "", "start-failed");
     return;
   }
 
@@ -509,5 +548,288 @@ export function triagePainReport(site: PainSite, exercise: Exercise): PainTriage
     },
     suggestCameraCheck: true,
     logNote: `Off-target discomfort reported at ${site} during ${exercise.name.en}.`,
+  };
+}
+
+// ============================================================================
+//  Sarvam AI Voice Layer (Bulbul v3 / v4-flash TTS + Saaras v4 STT)
+//  Automatically falls back to local Web Speech when offline, unconfigured, or 402.
+// ============================================================================
+
+const SARVAM_TTS_CACHE = new Map<string, string>();
+const SARVAM_TTS_MAX_CACHE = 24;
+let sarvamTtsDisabledReason: "quota" | "missing_key" | null = null;
+
+function cacheSarvamAudio(key: string, dataUrl: string) {
+  if (SARVAM_TTS_CACHE.size >= SARVAM_TTS_MAX_CACHE) {
+    const oldest = SARVAM_TTS_CACHE.keys().next().value;
+    if (oldest) SARVAM_TTS_CACHE.delete(oldest);
+  }
+  SARVAM_TTS_CACHE.set(key, dataUrl);
+}
+
+function playSarvamAudioDataUrl(dataUrl: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const audio = new Audio(dataUrl);
+    activeAudio = audio;
+    const done = (ok: boolean) => {
+      if (activeAudio === audio) activeAudio = null;
+      if (captionTimer) {
+        clearTimeout(captionTimer);
+        captionTimer = null;
+      }
+      if (ok) {
+        speaking = false;
+        emitVoice();
+      }
+      resolve(ok);
+    };
+    audio.onended = () => done(true);
+    audio.onerror = () => done(false);
+    void audio.play().catch(() => {
+      done(false);
+    });
+  });
+}
+
+/**
+ * Speaks conversational clinical guidance using Sarvam Bulbul TTS (`bulbul:v3`
+ * for Malayalam, `bulbul:v4-flash` for Indian English), with bounded in-memory
+ * audio caching and silent fallback to local `speak()` whenever offline or unconfigured.
+ */
+export async function speakSarvam(text: string, lang: Lang = "ml"): Promise<void> {
+  const clean = text.trim();
+  if (!enabled || !clean) return;
+
+  if (
+    sarvamTtsDisabledReason ||
+    (typeof navigator !== "undefined" && !navigator.onLine)
+  ) {
+    speak(clean, lang);
+    return;
+  }
+
+  stopSpeaking();
+  const myToken = ++sarvamSpeakToken;
+
+  lastText = clean;
+  activeLang = lang;
+  speaking = true;
+  emitVoice();
+
+  const fallbackMs = Math.min(18000, Math.max(4500, clean.length * 95));
+  captionTimer = setTimeout(() => {
+    if (myToken === sarvamSpeakToken) {
+      speaking = false;
+      emitVoice();
+    }
+  }, fallbackMs);
+
+  const cacheKey = `${lang}:${clean}`;
+  const cached = SARVAM_TTS_CACHE.get(cacheKey);
+  if (cached) {
+    const ok = await playSarvamAudioDataUrl(cached);
+    if (!ok && myToken === sarvamSpeakToken) speak(clean, lang);
+    return;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const res = await fetch("/api/sarvam-tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({ text: clean, lang }),
+    });
+    clearTimeout(timer);
+
+    if (myToken !== sarvamSpeakToken) return;
+
+    if (!res.ok) {
+      if (res.status === 402) sarvamTtsDisabledReason = "quota";
+      if (res.status === 503) sarvamTtsDisabledReason = "missing_key";
+      speak(clean, lang);
+      return;
+    }
+
+    const data = (await res.json()) as { audioBase64?: string; mimeType?: string };
+    if (!data.audioBase64 || myToken !== sarvamSpeakToken) {
+      if (myToken === sarvamSpeakToken) speak(clean, lang);
+      return;
+    }
+
+    const dataUrl = `data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`;
+    cacheSarvamAudio(cacheKey, dataUrl);
+    const ok = await playSarvamAudioDataUrl(dataUrl);
+    if (!ok && myToken === sarvamSpeakToken) speak(clean, lang);
+  } catch {
+    if (myToken === sarvamSpeakToken) speak(clean, lang);
+  }
+}
+
+export interface SarvamCaptureHandle {
+  stopAndTranscribe: () => Promise<{
+    transcript: string;
+    error?: "missing_key" | "quota" | "mic_denied" | "unsupported" | "empty" | "network";
+  }>;
+  cancel: () => void;
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const str = String(reader.result || "");
+      const idx = str.indexOf(",");
+      resolve(idx >= 0 ? str.slice(idx + 1) : str);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Records patient speech cleanly on Android Chrome via MediaRecorder and transcribes
+ * through Sarvam `saaras:v4` (`/api/sarvam-stt`). Guarantees microphone track release
+ * on completion, cancel, or 12s auto-stop.
+ */
+export async function startSarvamAudioCapture(
+  lang: Lang = "ml",
+  onAutoStop?: () => void
+): Promise<SarvamCaptureHandle | { error: "mic_denied" | "unsupported" }> {
+  stopSpeaking();
+  stopListening();
+
+  if (
+    typeof navigator === "undefined" ||
+    !navigator.mediaDevices?.getUserMedia ||
+    typeof MediaRecorder === "undefined"
+  ) {
+    return { error: "unsupported" };
+  }
+
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    return { error: "mic_denied" };
+  }
+
+  const preferredTypes = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/mp4",
+    "audio/ogg;codecs=opus",
+  ];
+  const mimeType =
+    preferredTypes.find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+
+  const chunks: Blob[] = [];
+  let recorder: MediaRecorder;
+  try {
+    recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType })
+      : new MediaRecorder(stream);
+  } catch {
+    stream.getTracks().forEach((t) => t.stop());
+    return { error: "unsupported" };
+  }
+
+  recorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  let cancelled = false;
+  let released = false;
+  let cancelFn: (() => void) | null = null;
+  const releaseStream = () => {
+    if (released) return;
+    released = true;
+    if (activeSarvamCancel === cancelFn) activeSarvamCancel = null;
+    stream.getTracks().forEach((t) => t.stop());
+    listening = false;
+    interimText = "";
+    emitVoice();
+  };
+
+  const stoppedPromise = new Promise<Blob>((resolve) => {
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, {
+        type: recorder.mimeType || mimeType || "audio/webm",
+      });
+      releaseStream();
+      resolve(blob);
+    };
+  });
+
+  listening = true;
+  activeLang = lang;
+  interimText =
+    lang === "ml"
+      ? "സംസാരിച്ചുകഴിഞ്ഞാൽ 'അയയ്ക്കുക' അമർത്തൂ…"
+      : "Tap 'Send voice' when you finish speaking…";
+  emitVoice();
+
+  recorder.start(250);
+
+  const autoTimer = setTimeout(() => {
+    if (recorder.state === "recording") {
+      onAutoStop?.();
+    }
+  }, 12000);
+
+  cancelFn = () => {
+    cancelled = true;
+    clearTimeout(autoTimer);
+    try {
+      if (recorder.state !== "inactive") recorder.stop();
+    } catch {
+      /* ignore */
+    }
+    releaseStream();
+  };
+  activeSarvamCancel = cancelFn;
+
+  return {
+    cancel: cancelFn,
+    async stopAndTranscribe() {
+      clearTimeout(autoTimer);
+      try {
+        if (recorder.state !== "inactive") recorder.stop();
+      } catch {
+        releaseStream();
+      }
+      const blob = await stoppedPromise;
+      if (cancelled || blob.size < 600) {
+        return { transcript: "", error: "empty" };
+      }
+      try {
+        const audioBase64 = await blobToBase64(blob);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 14000);
+        const res = await fetch("/api/sarvam-stt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            audioBase64,
+            mimeType: blob.type || "audio/webm",
+            lang,
+          }),
+        });
+        clearTimeout(timer);
+
+        if (res.status === 503) return { transcript: "", error: "missing_key" };
+        if (res.status === 402) return { transcript: "", error: "quota" };
+        if (!res.ok) return { transcript: "", error: "network" };
+
+        const data = (await res.json()) as { transcript?: string };
+        const tx = (data.transcript ?? "").trim();
+        return tx ? { transcript: tx } : { transcript: "", error: "empty" };
+      } catch {
+        return { transcript: "", error: "network" };
+      }
+    },
   };
 }

@@ -10,7 +10,7 @@ import {
   setStoredAccountId,
 } from "./lib/db";
 import { advancePlanToWeek } from "./lib/milestones";
-import { isVoiceEnabled, setVoiceEnabled } from "./lib/voice";
+import { isVoiceEnabled, setVoiceEnabled, stopSpeaking } from "./lib/voice";
 import type { ExerciseId, Lang, Patient, Plan, Session, UserAccount } from "./types";
 
 const SENIOR_MODE_KEY = "motive_senior_mode";
@@ -46,6 +46,100 @@ export type Screen =
   | "summary"
   | "progress"
   | "therapist";
+
+let navTrail: Screen[] = [];
+let bootPromise: Promise<void> | null = null;
+let sessionBackInterceptor: (() => boolean) | null = null;
+
+function isLabQuery(): boolean {
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("lab");
+}
+
+function historyUrl(screen: Screen): string {
+  return `${window.location.pathname}${window.location.search}#${screen}`;
+}
+
+function rootScreenFor(account: UserAccount | null): Screen {
+  if (!account) return "auth";
+  return account.role === "physiotherapist" ? "therapist" : "home";
+}
+
+function tabScreensFor(account: UserAccount | null): Screen[] {
+  if (!account) return [];
+  return account.role === "physiotherapist"
+    ? ["therapist", "anatomy", "progress"]
+    : ["home", "therapist", "anatomy", "progress"];
+}
+
+function writeHistory(screen: Screen, mode: "push" | "replace"): void {
+  if (typeof window === "undefined" || isLabQuery()) return;
+  if (mode === "replace") {
+    if (navTrail.length === 0) navTrail = [screen];
+    else navTrail[navTrail.length - 1] = screen;
+    window.history.replaceState(
+      { motiveScreen: screen, motiveIndex: navTrail.length - 1 },
+      "",
+      historyUrl(screen)
+    );
+    return;
+  }
+  navTrail = [...navTrail, screen];
+  window.history.pushState(
+    { motiveScreen: screen, motiveIndex: navTrail.length - 1 },
+    "",
+    historyUrl(screen)
+  );
+}
+
+export function setSessionBackInterceptor(fn: (() => boolean) | null): void {
+  sessionBackInterceptor = fn;
+}
+
+export function handleHistoryPop(rawState: unknown): void {
+  if (typeof window === "undefined" || isLabQuery()) return;
+  const st = useApp.getState();
+  const state = (rawState ?? {}) as { motiveScreen?: Screen; motiveIndex?: number };
+
+  if (st.screen === "session" && sessionBackInterceptor?.()) {
+    window.history.pushState(
+      { motiveScreen: "session", motiveIndex: Math.max(0, navTrail.length - 1) },
+      "",
+      historyUrl("session")
+    );
+    return;
+  }
+
+  const root = rootScreenFor(st.account);
+  let target: Screen = state.motiveScreen ?? root;
+
+  // Prevent browser Back/Forward from jumping across signed-in/out boundaries
+  if (!st.account && target !== "auth") target = "auth";
+  if (st.account && target === "auth") target = root;
+
+  const targetIdx =
+    typeof state.motiveIndex === "number" && state.motiveIndex >= 0
+      ? state.motiveIndex
+      : 0;
+
+  if (target === st.screen && targetIdx === navTrail.length - 1) return;
+
+  stopSpeaking();
+  if (targetIdx < navTrail.length && navTrail[targetIdx] === target) {
+    navTrail = navTrail.slice(0, targetIdx + 1);
+  } else {
+    navTrail = [target];
+    window.history.replaceState(
+      { motiveScreen: target, motiveIndex: 0 },
+      "",
+      historyUrl(target)
+    );
+  }
+
+  useApp.setState({
+    screen: target,
+    editingCase: target === "case_new" ? st.editingCase : false,
+  });
+}
 
 interface AppState {
   booted: boolean;
@@ -98,19 +192,32 @@ export const useApp = create<AppState>((set, get) => ({
   editingCase: false,
 
   bootstrap: async () => {
-    const id = getStoredAccountId();
-    if (!id) {
-      set({ booted: true, screen: "auth" });
-      return;
+    if (get().booted) return;
+    if (bootPromise) return bootPromise;
+    bootPromise = (async () => {
+      const id = getStoredAccountId();
+      if (!id) {
+        navTrail = ["auth"];
+        writeHistory("auth", "replace");
+        set({ booted: true, screen: "auth" });
+        return;
+      }
+      const acc = await db.accounts.get(id);
+      if (!acc) {
+        setStoredAccountId(null);
+        navTrail = ["auth"];
+        writeHistory("auth", "replace");
+        set({ booted: true, screen: "auth" });
+        return;
+      }
+      await get().completeAuth(acc);
+      set({ booted: true });
+    })();
+    try {
+      await bootPromise;
+    } finally {
+      bootPromise = null;
     }
-    const acc = await db.accounts.get(id);
-    if (!acc) {
-      setStoredAccountId(null);
-      set({ booted: true, screen: "auth" });
-      return;
-    }
-    await get().completeAuth(acc);
-    set({ booted: true });
   },
 
   completeAuth: async (acc) => {
@@ -120,6 +227,8 @@ export const useApp = create<AppState>((set, get) => ({
       const linked = await casesForTherapistEmail(acc.email);
       const first = linked[0] ? await backfillTherapistContact(linked[0]) : null;
       const firstPlan = first?.id ? (await activePlan(first.id)) ?? null : null;
+      navTrail = ["therapist"];
+      writeHistory("therapist", "replace");
       set({
         cases: linked,
         patient: first,
@@ -131,12 +240,16 @@ export const useApp = create<AppState>((set, get) => ({
 
     const ownedRaw = await casesForPatientAccount(acc.id!);
     if (!ownedRaw.length) {
+      navTrail = ["case_new"];
+      writeHistory("case_new", "replace");
       set({ cases: [], patient: null, plan: null, editingCase: false, screen: "case_new" });
       return;
     }
     const owned = await Promise.all(ownedRaw.map(backfillTherapistContact));
     const latest = owned[owned.length - 1];
     const p = latest.id ? (await activePlan(latest.id)) ?? null : null;
+    navTrail = ["home"];
+    writeHistory("home", "replace");
     set({
       cases: owned,
       patient: latest,
@@ -147,7 +260,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   signOut: () => {
+    stopSpeaking();
     setStoredAccountId(null);
+    navTrail = ["auth"];
+    writeHistory("auth", "replace");
     set({
       account: null,
       cases: [],
@@ -183,10 +299,51 @@ export const useApp = create<AppState>((set, get) => ({
     set({ cases: list, patient: current, plan: p });
   },
 
-  setScreen: (screen) =>
-    set({ screen, editingCase: screen === "case_new" ? get().editingCase : false }),
-  openNewCase: () => set({ editingCase: false, screen: "case_new" }),
-  openEditCase: () => set({ editingCase: true, screen: "case_new" }),
+  setScreen: (screen) => {
+    const { screen: prev, account, editingCase } = get();
+    if (screen === prev) {
+      set({ editingCase: screen === "case_new" ? editingCase : false });
+      return;
+    }
+    stopSpeaking();
+
+    const root = rootScreenFor(account);
+    const tabs = tabScreensFor(account);
+    const existingIdx = navTrail.lastIndexOf(screen);
+
+    if (prev === "session" && screen === "summary") {
+      writeHistory(screen, "replace");
+    } else if (prev === "case_new" && screen === root && navTrail.length <= 1) {
+      navTrail = [root];
+      writeHistory(root, "replace");
+    } else if (existingIdx >= 0 && existingIdx < navTrail.length - 1) {
+      const delta = existingIdx - (navTrail.length - 1);
+      navTrail = navTrail.slice(0, existingIdx + 1);
+      if (typeof window !== "undefined" && !isLabQuery() && delta < 0) {
+        window.history.go(delta);
+      }
+    } else if (
+      prev !== root &&
+      tabs.includes(prev) &&
+      tabs.includes(screen) &&
+      navTrail.length >= 2 &&
+      navTrail[navTrail.length - 2] === root
+    ) {
+      writeHistory(screen, "replace");
+    } else {
+      writeHistory(screen, "push");
+    }
+
+    set({ screen, editingCase: screen === "case_new" ? editingCase : false });
+  },
+  openNewCase: () => {
+    if (get().screen !== "case_new") writeHistory("case_new", "push");
+    set({ editingCase: false, screen: "case_new" });
+  },
+  openEditCase: () => {
+    if (get().screen !== "case_new") writeHistory("case_new", "push");
+    set({ editingCase: true, screen: "case_new" });
+  },
   setPatient: (patient) => set({ patient }),
   setPlan: (plan) => set({ plan }),
   setLang: (lang) => {
@@ -223,6 +380,12 @@ export const useApp = create<AppState>((set, get) => ({
   },
   setLastSession: (lastSession, endedEarly = false) =>
     set({ lastSession, endedEarly }),
-  openAnatomy: (id) => set({ focusExerciseId: id ?? null, screen: "anatomy" }),
-  startSessionAt: (id) => set({ focusExerciseId: id ?? null, screen: "session" }),
+  openAnatomy: (id) => {
+    set({ focusExerciseId: id ?? null });
+    get().setScreen("anatomy");
+  },
+  startSessionAt: (id) => {
+    set({ focusExerciseId: id ?? null });
+    get().setScreen("session");
+  },
 }));

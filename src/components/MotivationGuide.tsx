@@ -12,7 +12,7 @@ import {
   shareFamilyUpdate,
 } from "../lib/motivation";
 import type { MilestoneEvaluation } from "../lib/milestones";
-import { speak } from "../lib/voice";
+import { speakSarvam } from "../lib/voice";
 import type { Lang, Patient, Plan, Session } from "../types";
 
 export function MotivationGuide({
@@ -98,7 +98,7 @@ export function MotivationGuide({
           </div>
           <button
             type="button"
-            onClick={() => speak(guide.spokenScript[lang], lang)}
+            onClick={() => void speakSarvam(guide.spokenScript[lang], lang)}
             aria-label={lang === "ml" ? "പ്രോത്സാഹനം കേൾക്കുക" : "Hear motivation guide"}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-moss"
           >

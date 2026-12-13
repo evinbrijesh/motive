@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { BigButton, Card, PainScale, t } from "../components/ui";
+import { BigButton, Card, PainScale, Sheet, t } from "../components/ui";
 import { ExerciseRunner } from "../components/ExerciseRunner";
 import { IconArrowLeft, IconLock, IconPhone, IconShield } from "../components/Icons";
 import { EXERCISES, itemToExercise } from "../data/exercises";
 import { db } from "../lib/db";
 import { speak, stopSpeaking } from "../lib/voice";
-import { useApp } from "../store";
+import { setSessionBackInterceptor, useApp } from "../store";
 import type { ExerciseLog, PlanItem } from "../types";
 
 type Phase = "pain" | "run" | "painAfter" | "redflag";
@@ -19,6 +19,7 @@ export function Session() {
   const [logs, setLogs] = useState<ExerciseLog[]>([]);
   const [voiceNotes, setVoiceNotes] = useState<string[]>([]);
   const [startedAt] = useState(Date.now());
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   // Dictate pain check prompt calmly when entering pre- or post-session check
   useEffect(() => {
@@ -53,7 +54,60 @@ export function Session() {
     return [{ exerciseId: ex.id, reps: ex.defaultReps, sets: ex.sets }];
   }, [plan, focusExerciseId]);
 
+  const guardActive =
+    Boolean(patient?.id && plan && items.length) &&
+    patient?.phase !== "immobilization" &&
+    (phase === "run" || phase === "painAfter");
+
+  useEffect(() => {
+    if (!guardActive) {
+      setSessionBackInterceptor(null);
+      return;
+    }
+    setSessionBackInterceptor(() => {
+      setConfirmLeave(true);
+      return true;
+    });
+    return () => setSessionBackInterceptor(null);
+  }, [guardActive]);
+
   if (!patient?.id || !plan || !items.length) return null;
+
+  const leaveSheet = (
+    <Sheet
+      open={confirmLeave}
+      onClose={() => setConfirmLeave(false)}
+      title={lang === "ml" ? "വ്യായാമം നിർത്തണോ?" : "Leave active exercise?"}
+      lang={lang}
+    >
+      <div className="space-y-3">
+        <h2 className="text-xl font-bold text-ink">
+          {lang === "ml" ? "വ്യായാമം നിർത്തണോ?" : "Leave active exercise?"}
+        </h2>
+        <p className="text-sm leading-relaxed text-slate">
+          {lang === "ml"
+            ? "ഇപ്പോൾ തിരികെ പോയാൽ പൂർത്തിയാകാത്ത ഇന്നത്തെ സെഷൻ സേവ് ആകില്ല."
+            : "Going back now will exit today's unfinished session without saving."}
+        </p>
+        <div className="space-y-2.5 pt-1">
+          <BigButton onClick={() => setConfirmLeave(false)}>
+            {lang === "ml" ? "വ്യായാമം തുടരുക" : "Continue exercise"}
+          </BigButton>
+          <BigButton
+            variant="danger"
+            onClick={() => {
+              setConfirmLeave(false);
+              setSessionBackInterceptor(null);
+              stopSpeaking();
+              setScreen("home");
+            }}
+          >
+            {lang === "ml" ? "നിർത്തി ഹോമിലേക്ക് മടങ്ങുക" : "Stop & go home"}
+          </BigButton>
+        </div>
+      </div>
+    </Sheet>
+  );
 
   // Enforce immobilization safety rule even if navigated directly
   if (patient.phase === "immobilization") {
@@ -196,86 +250,92 @@ export function Session() {
     const item = items[index];
     const exercise = itemToExercise(item, patient.affectedSide);
     return (
-      <ExerciseRunner
-        key={`${item.exerciseId}-${index}`}
-        exercise={exercise}
-        reps={item.reps}
-        sets={item.sets}
-        lang={lang}
-        stepIndex={index}
-        totalSteps={items.length}
-        onPainNote={(n) => setVoiceNotes((prev) => [...prev, n])}
-        onDone={(log, stopped) => {
-          const next = [...logs, log];
-          setLogs(next);
-          if (stopped) {
-            setPhase("painAfter");
-            return;
-          }
-          if (index + 1 < items.length) setIndex(index + 1);
-          else setPhase("painAfter");
-        }}
-      />
+      <>
+        <ExerciseRunner
+          key={`${item.exerciseId}-${index}`}
+          exercise={exercise}
+          reps={item.reps}
+          sets={item.sets}
+          lang={lang}
+          stepIndex={index}
+          totalSteps={items.length}
+          onPainNote={(n) => setVoiceNotes((prev) => [...prev, n])}
+          onDone={(log, stopped) => {
+            const next = [...logs, log];
+            setLogs(next);
+            if (stopped) {
+              setPhase("painAfter");
+              return;
+            }
+            if (index + 1 < items.length) setIndex(index + 1);
+            else setPhase("painAfter");
+          }}
+        />
+        {leaveSheet}
+      </>
     );
   }
 
   if (phase === "painAfter") {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-5">
-        <div className="space-y-5">
-          <div className="flex justify-center">
-            <span className="rounded-lg bg-mossSoft px-3 py-1 text-xs font-bold text-moss">
-              {lang === "ml" ? "അവസാന ഘട്ടം · വേദന പരിശോധന" : "Final step · Post-check"}
-            </span>
+      <>
+        <main className="mx-auto flex min-h-dvh max-w-[440px] flex-col justify-between px-4 pb-8 pt-5">
+          <div className="space-y-5">
+            <div className="flex justify-center">
+              <span className="rounded-lg bg-mossSoft px-3 py-1 text-xs font-bold text-moss">
+                {lang === "ml" ? "അവസാന ഘട്ടം · വേദന പരിശോധന" : "Final step · Post-check"}
+              </span>
+            </div>
+
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+                {t("painAfter", lang)}
+              </h1>
+              <p className="mt-1 text-sm text-slate">
+                {lang === "ml"
+                  ? `മുൻപ് രേഖപ്പെടുത്തിയത്: ${painBefore ?? 0}/10`
+                  : `Before session: ${painBefore ?? 0}/10`}
+              </p>
+            </div>
+
+            <Card>
+              <PainScale value={painAfter} onChange={setPainAfter} lang={lang} />
+            </Card>
           </div>
 
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-ink">
-              {t("painAfter", lang)}
-            </h1>
-            <p className="mt-1 text-sm text-slate">
-              {lang === "ml"
-                ? `മുൻപ് രേഖപ്പെടുത്തിയത്: ${painBefore ?? 0}/10`
-                : `Before session: ${painBefore ?? 0}/10`}
-            </p>
-          </div>
-
-          <Card>
-            <PainScale value={painAfter} onChange={setPainAfter} lang={lang} />
-          </Card>
-        </div>
-
-        <div className="pt-6">
-          <BigButton
-            disabled={painAfter === null}
-            onClick={() => {
-              const p = painAfter ?? 0;
-              const rose = p - (painBefore ?? 0) >= 3;
-              const red = p >= 7 || rose;
-              if (red) {
-                setPhase("redflag");
+          <div className="pt-6">
+            <BigButton
+              disabled={painAfter === null}
+              onClick={() => {
+                const p = painAfter ?? 0;
+                const rose = p - (painBefore ?? 0) >= 3;
+                const red = p >= 7 || rose;
+                if (red) {
+                  setPhase("redflag");
+                  speak(
+                    lang === "ml"
+                      ? "ഇന്ന് വ്യായാമം നിർത്തുക. ഫിസിയോതെറാപ്പിസ്റ്റിനെ വിളിക്കുക."
+                      : "Please stop today and call your physiotherapist.",
+                    lang
+                  );
+                  void save(p, true, undefined, false);
+                  return;
+                }
                 speak(
                   lang === "ml"
-                    ? "ഇന്ന് വ്യായാമം നിർത്തുക. ഫിസിയോതെറാപ്പിസ്റ്റിനെ വിളിക്കുക."
-                    : "Please stop today and call your physiotherapist.",
+                    ? "നന്നായി. ഇന്നത്തെ വ്യായാമം പൂർത്തിയായി."
+                    : "Well done. Today's session is complete.",
                   lang
                 );
-                void save(p, true, undefined, false);
-                return;
-              }
-              speak(
-                lang === "ml"
-                  ? "നന്നായി. ഇന്നത്തെ വ്യായാമം പൂർത്തിയായി."
-                  : "Well done. Today's session is complete.",
-                lang
-              );
-              void save(p, false);
-            }}
-          >
-            {t("finish", lang)}
-          </BigButton>
-        </div>
-      </main>
+                void save(p, false);
+              }}
+            >
+              {t("finish", lang)}
+            </BigButton>
+          </div>
+        </main>
+        {leaveSheet}
+      </>
     );
   }
 

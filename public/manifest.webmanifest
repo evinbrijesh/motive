@@ -8,7 +8,7 @@
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#F7F7F5",
-  "theme_color": "#0F4C3A",
+  "theme_color": "#F7F7F5",
   "lang": "ml",
   "categories": ["health", "medical"],
   "icons": [

@@ -141,6 +141,8 @@ export function measure(
     kind === "shoulder_abduction" ||
     kind === "wrist_extension";
 
+  const needsShoulder = isArm || kind === "hip_abduction";
+
   const conf = (p: ReturnType<typeof pick>) =>
     isArm
       ? Math.min(
@@ -149,7 +151,7 @@ export function measure(
           p.wrist?.visibility ?? 0
         )
       : Math.min(
-          p.shoulder?.visibility ?? 0,
+          needsShoulder ? (p.shoulder?.visibility ?? 0) : 1,
           p.hip?.visibility ?? 0,
           p.knee?.visibility ?? 0,
           p.ankle?.visibility ?? 0

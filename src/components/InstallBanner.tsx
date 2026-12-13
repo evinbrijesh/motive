@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
+import {
+  getDeferredInstallPrompt,
+  subscribeInstallPrompt,
+  triggerInstallPrompt,
+  type BeforeInstallPromptEvent,
+} from "../lib/pwaInstall";
 import type { Lang } from "../types";
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
 
 const DISMISS_KEY = "motive_install_dismissed";
 
@@ -31,7 +32,9 @@ function isIosSafari(): boolean {
  * Hidden automatically when already running as an installed app or dismissed.
  */
 export function InstallBanner({ lang }: { lang: Lang }) {
-  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(() =>
+    getDeferredInstallPrompt()
+  );
   const [iosTip, setIosTip] = useState(false);
   const [dismissed, setDismissed] = useState(() => {
     try {
@@ -45,19 +48,11 @@ export function InstallBanner({ lang }: { lang: Lang }) {
     if (isStandaloneMode() || dismissed) return;
     if (isIosSafari()) setIosTip(true);
 
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferred(e as BeforeInstallPromptEvent);
-    };
-    const onInstalled = () => {
-      setDeferred(null);
-      setIosTip(false);
-    };
-
-    window.addEventListener("beforeinstallprompt", onPrompt);
+    const unsub = subscribeInstallPrompt(setDeferred);
+    const onInstalled = () => setIosTip(false);
     window.addEventListener("appinstalled", onInstalled);
     return () => {
-      window.removeEventListener("beforeinstallprompt", onPrompt);
+      unsub();
       window.removeEventListener("appinstalled", onInstalled);
     };
   }, [dismissed]);
@@ -76,12 +71,7 @@ export function InstallBanner({ lang }: { lang: Lang }) {
   };
 
   const installNow = async () => {
-    if (!deferred) return;
-    await deferred.prompt();
-    const res = await deferred.userChoice;
-    if (res.outcome === "accepted") {
-      setDeferred(null);
-    }
+    await triggerInstallPrompt();
   };
 
   return (

@@ -10,6 +10,8 @@ export interface StageState {
   flipped: boolean;
 }
 
+let lastDetectTs = 0;
+
 /**
  * Live camera view with skeleton overlay.
  *
@@ -24,6 +26,7 @@ export function CameraStage({
   facing: controlledFacing,
   onFacingChange,
   lang = "en",
+  fullBleed = false,
 }: {
   exercise: Exercise;
   active: boolean;
@@ -31,6 +34,7 @@ export function CameraStage({
   facing?: CameraFacing;
   onFacingChange?: (next: CameraFacing) => void;
   lang?: Lang;
+  fullBleed?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -74,7 +78,11 @@ export function CameraStage({
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
-        const video = videoRef.current!;
+        const video = videoRef.current;
+        if (!video) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         video.srcObject = stream;
         await video.play();
         if (cancelled) return;
@@ -87,31 +95,46 @@ export function CameraStage({
           if (cancelled) return;
           const v = videoRef.current;
           const c = canvasRef.current;
-          if (v && c && v.readyState >= 2 && activeRef.current) {
-            c.width = v.videoWidth;
-            c.height = v.videoHeight;
+          if (
+            v &&
+            c &&
+            v.readyState >= 2 &&
+            v.videoWidth > 0 &&
+            v.videoHeight > 0 &&
+            activeRef.current
+          ) {
             if (v.currentTime !== lastVideoTime) {
               lastVideoTime = v.currentTime;
-              const res = landmarker.detectForVideo(v, performance.now());
-              const ctx = c.getContext("2d");
-              if (ctx) {
-                if (res.landmarks?.[0]) {
-                  drawSkeleton(ctx, res.landmarks[0], c.width, c.height);
-                  const cur = exerciseRef.current;
-                  const m = measure(
-                    res.landmarks[0],
-                    cur.angle.measure,
-                    cur.side
-                  );
-                  onFrameRef.current({
-                    value: m.value,
-                    ok: m.ok,
-                    flipped: m.flipped,
-                  });
-                } else {
-                  ctx.clearRect(0, 0, c.width, c.height);
-                  onFrameRef.current({ value: 0, ok: false, flipped: false });
+              if (c.width !== v.videoWidth || c.height !== v.videoHeight) {
+                c.width = v.videoWidth;
+                c.height = v.videoHeight;
+              }
+              const ts = Math.max(lastDetectTs + 1, Math.round(performance.now()));
+              lastDetectTs = ts;
+              try {
+                const res = landmarker.detectForVideo(v, ts);
+                const ctx = c.getContext("2d");
+                if (ctx) {
+                  if (res.landmarks?.[0]) {
+                    drawSkeleton(ctx, res.landmarks[0], c.width, c.height);
+                    const cur = exerciseRef.current;
+                    const m = measure(
+                      res.landmarks[0],
+                      cur.angle.measure,
+                      cur.side
+                    );
+                    onFrameRef.current({
+                      value: m.value,
+                      ok: m.ok,
+                      flipped: m.flipped,
+                    });
+                  } else {
+                    ctx.clearRect(0, 0, c.width, c.height);
+                    onFrameRef.current({ value: 0, ok: false, flipped: false });
+                  }
                 }
+              } catch {
+                /* ignore transient MediaPipe frame error so rAF keeps running */
               }
             }
           }
@@ -135,13 +158,17 @@ export function CameraStage({
       cancelled = true;
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
+      if (videoRef.current) videoRef.current.srcObject = null;
     };
   }, [exercise.id, facing]);
 
   const mirrorCls = facing === "user" ? "-scale-x-100" : "";
+  const containerCls = fullBleed
+    ? "relative h-full w-full overflow-hidden bg-black"
+    : "relative aspect-[3/4] w-full overflow-hidden rounded-3xl bg-black";
 
   return (
-    <div className="relative overflow-hidden rounded-3xl bg-black aspect-[3/4] w-full">
+    <div className={containerCls}>
       <video
         ref={videoRef}
         playsInline
