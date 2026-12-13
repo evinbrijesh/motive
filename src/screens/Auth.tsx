@@ -8,7 +8,7 @@ import { useApp } from "../store";
 import type { UserRole } from "../types";
 
 export function Auth() {
-  const { lang, setLang, completeAuth, loadSampleCase } = useApp();
+  const { lang, setLang, seniorMode, toggleSeniorMode, completeAuth, loadSampleCase } = useApp();
   const [tab, setTab] = useState<"signin" | "signup">("signin");
 
   // Sign-in state
@@ -93,7 +93,22 @@ export function Auth() {
               <span className="block text-xs text-slate">{t("tagline", lang)}</span>
             </div>
           </div>
-          <LangToggle lang={lang} onChange={setLang} />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleSeniorMode}
+              aria-pressed={seniorMode}
+              aria-label={lang === "ml" ? "വലിയ അക്ഷരം" : "Toggle large senior text"}
+              className={`flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                seniorMode
+                  ? "border-ink bg-ink text-white"
+                  : "border-line bg-white text-ink hover:bg-paper"
+              }`}
+            >
+              <span>A+</span>
+            </button>
+            <LangToggle lang={lang} onChange={setLang} />
+          </div>
         </header>
 
         <section className="space-y-2">

@@ -44,9 +44,12 @@ export function ExerciseRunner({
   const [tooFast, setTooFast] = useState(false);
   const [help, setHelp] = useState(false);
   const [seen, setSeen] = useState(false);
-  const [mode, setMode] = useState<"intro" | "countdown" | "camera" | "manual">("intro");
+  const [mode, setMode] = useState<"intro" | "framecheck" | "countdown" | "camera" | "manual">("intro");
   const [camFacing, setCamFacing] = useState<CameraFacing>("user");
   const [nextMode, setNextMode] = useState<"camera" | "manual">("camera");
+  const [frameProgress, setFrameProgress] = useState(0);
+  const frameGoodRef = useRef(0);
+  const frameLockedRef = useRef(false);
   const [countdownVal, setCountdownVal] = useState(3);
   const [manualReps, setManualReps] = useState(0);
   const [manualPrompt, setManualPrompt] = useState<string>(
@@ -70,6 +73,21 @@ export function ExerciseRunner({
     );
     return () => stopSpeaking();
   }, [exercise.id, exercise.name, exercise.setup, lang, mode]);
+
+  // Spoken framing instruction before countdown in camera mode
+  useEffect(() => {
+    if (mode !== "framecheck") return;
+    frameGoodRef.current = 0;
+    frameLockedRef.current = false;
+    setFrameProgress(0);
+    speak(
+      lang === "ml"
+        ? "നിങ്ങളുടെ വ്യായാമം ചെയ്യുന്ന ഭാഗം ക്യാമറയിൽ പൂർണമായി കാണുന്ന രീതിയിൽ അല്പം പിന്നോട്ട് നിൽക്കുകയോ ഇരിക്കുകയോ ചെയ്യൂ."
+        : "Step or sit back until your whole limb appears inside the camera frame.",
+      lang
+    );
+    return () => stopSpeaking();
+  }, [mode, lang]);
 
   // Spoken 3-2-1 countdown before start
   useEffect(() => {
@@ -114,6 +132,16 @@ export function ExerciseRunner({
     }, 4000);
     return () => clearInterval(id);
   }, [mode, exercise.cues, lang]);
+
+  // Sync Android status bar theme-color with dark studio/camera exercise stage
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) return;
+    meta.content = "#0A0C0F";
+    return () => {
+      meta.content = "#F7F7F5";
+    };
+  }, []);
 
   // Keep phone screen awake while patient exercises 2m away in camera or manual mode
   useEffect(() => {
@@ -289,9 +317,36 @@ export function ExerciseRunner({
     [lang, seen, target, finish]
   );
 
+  const onFrameCheck = useCallback(
+    (s: StageState) => {
+      if (frameLockedRef.current) return;
+      if (s.ok) {
+        frameGoodRef.current = Math.min(8, frameGoodRef.current + 1);
+        setFrameProgress(Math.round((frameGoodRef.current / 8) * 100));
+        if (frameGoodRef.current >= 8) {
+          frameLockedRef.current = true;
+          speak(
+            lang === "ml" ? "ശരിയാണ്, നമുക്ക് തുടങ്ങാം." : "Camera locked cleanly!",
+            lang
+          );
+          setNextMode("camera");
+          setMode("countdown");
+        }
+      } else {
+        frameGoodRef.current = Math.max(0, frameGoodRef.current - 1);
+        setFrameProgress(Math.round((frameGoodRef.current / 8) * 100));
+      }
+    },
+    [lang]
+  );
+
   const beginCountdown = (targetMode: "camera" | "manual") => {
     setNextMode(targetMode);
-    setMode("countdown");
+    if (targetMode === "camera") {
+      setMode("framecheck");
+    } else {
+      setMode("countdown");
+    }
   };
 
   // STAGE 1: Full 3D Demonstration + "Are you ready?" confirmation
@@ -457,6 +512,109 @@ export function ExerciseRunner({
     );
   }
 
+  // STAGE 1.25: Pre-Countdown Live Camera Alignment Check
+  if (mode === "framecheck") {
+    return (
+      <main className="relative h-dvh w-full overflow-hidden bg-studio text-white">
+        <CameraStage
+          exercise={exercise}
+          active
+          onFrame={onFrameCheck}
+          facing={camFacing}
+          onFacingChange={setCamFacing}
+          lang={lang}
+        />
+
+        <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 pb-6 pt-4">
+          <div className="mx-auto flex max-w-[440px] items-center justify-between gap-2 pointer-events-auto">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-emerald-300">
+                {lang === "ml" ? "ക്യാമറ പരിശോധന" : "Camera frame check"}
+              </p>
+              <h1 className="text-base font-bold text-white">{exercise.name[lang]}</h1>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setCamFacing((prev) => (prev === "user" ? "environment" : "user"))
+                }
+                className="rounded-xl border border-white/20 bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white"
+              >
+                {camFacing === "user"
+                  ? lang === "ml"
+                    ? "പിൻ ക്യാമറ"
+                    : "Rear"
+                  : lang === "ml"
+                  ? "മുൻ ക്യാമറ"
+                  : "Front"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("intro")}
+                className="rounded-xl border border-white/20 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                {lang === "ml" ? "തിരികെ" : "Back"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-12">
+          <div className="pointer-events-auto mx-auto max-w-[440px] space-y-3 rounded-2xl border border-white/15 bg-black/80 p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span className="text-white">
+                  {frameProgress > 0
+                    ? lang === "ml"
+                      ? "ശരീരം കണ്ടെത്തി, അനങ്ങാതെ നിൽക്കൂ..."
+                      : "Body detected, holding steady..."
+                    : lang === "ml"
+                    ? "മുഴുവൻ കൈ/കാൽ ഫ്രെയിമിൽ വരട്ടെ"
+                    : "Keep your whole exercising limb in frame"}
+                </span>
+                <span className="tabular-nums text-emerald-300">{frameProgress}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-white/20">
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-all duration-150"
+                  style={{ width: `${frameProgress}%` }}
+                />
+              </div>
+            </div>
+
+            <p className="text-xs text-white/75">{exercise.setup[lang]}</p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  frameLockedRef.current = true;
+                  setNextMode("camera");
+                  setMode("countdown");
+                }}
+                className="rounded-xl bg-white py-3 text-xs font-bold text-ink"
+              >
+                {lang === "ml" ? "ഇപ്പോൾ തുടങ്ങുക (3-2-1)" : "Start anyway (3-2-1)"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  frameLockedRef.current = true;
+                  setNextMode("manual");
+                  setMode("countdown");
+                }}
+                className="rounded-xl border border-white/20 bg-white/10 py-3 text-xs font-semibold text-white"
+              >
+                {lang === "ml" ? "മാനുവൽ മോഡ്" : "Use Manual instead"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   // STAGE 1.5: Calm Spoken 3-2-1 Countdown
   if (mode === "countdown") {
     return (
@@ -600,10 +758,11 @@ export function ExerciseRunner({
         facing={camFacing}
         onFacingChange={setCamFacing}
         lang={lang}
+        fullBleed
       />
 
       {/* Top HUD */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 pb-6 pt-4">
+      <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 pb-6 pt-[max(16px,env(safe-area-inset-top))]">
         <div className="mx-auto max-w-[440px] space-y-2.5">
           <div className="h-1.5 overflow-hidden rounded-full bg-white/20">
             <div

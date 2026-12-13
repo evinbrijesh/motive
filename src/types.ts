@@ -116,6 +116,14 @@ export interface Plan {
   milestone: string;
 }
 
+export interface MedicalDocument {
+  name: string;
+  mimeType: string;
+  uploadedAt: number;
+  dataUrl?: string;
+  summaryText?: string;
+}
+
 export interface Patient {
   id?: number;
   accountId?: number;
@@ -134,6 +142,7 @@ export interface Patient {
   therapistPhone?: string;
   therapistNote?: string;
   therapistNoteAt?: number;
+  medicalDoc?: MedicalDocument;
 }
 
 export interface FamilyVoiceNote {

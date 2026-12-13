@@ -59,12 +59,15 @@ export function Therapist() {
   const [pendingRegionPreset, setPendingRegionPreset] = useState<"hip" | "arm" | null>(null);
   const justSavedPlanIdRef = useRef<number | undefined>(undefined);
 
-  // Patient-side therapist Gmail connector
+  // Patient-side therapist Gmail & phone connector
   const [therapistEmailInput, setTherapistEmailInput] = useState(
     patient?.therapistEmail ?? ""
   );
   const [therapistNameInput, setTherapistNameInput] = useState(
     patient?.therapistName ?? ""
+  );
+  const [therapistPhoneInput, setTherapistPhoneInput] = useState(
+    patient?.therapistPhone ?? ""
   );
   const [linkedNotice, setLinkedNotice] = useState("");
   const [showAddPicker, setShowAddPicker] = useState(false);
@@ -85,10 +88,17 @@ export function Therapist() {
   useEffect(() => {
     setTherapistEmailInput(patient?.therapistEmail ?? "");
     setTherapistNameInput(patient?.therapistName ?? "");
+    setTherapistPhoneInput(patient?.therapistPhone ?? "");
     setEncouragementNote(patient?.therapistNote ?? "");
     setPendingRegionPreset(null);
     setLinkedNotice("");
-  }, [patient?.id, patient?.therapistEmail, patient?.therapistName, patient?.therapistNote]);
+  }, [
+    patient?.id,
+    patient?.therapistEmail,
+    patient?.therapistName,
+    patient?.therapistPhone,
+    patient?.therapistNote,
+  ]);
 
   useEffect(() => {
     if (patient?.id) void sessionsFor(patient.id, 365).then(setSessions);
@@ -272,12 +282,17 @@ export function Therapist() {
       setLinkedNotice(lang === "ml" ? "ശരിയായ ജിമെയിൽ നൽകുക." : "Enter a valid Gmail address.");
       return;
     }
-    await linkCaseTherapist(patient.id, clean, therapistNameInput);
+    await linkCaseTherapist(
+      patient.id,
+      clean,
+      therapistNameInput,
+      therapistPhoneInput
+    );
     await refreshCases();
     setLinkedNotice(
       lang === "ml"
-        ? `ഫിസിയോ ജിമെയിൽ (${clean}) ബന്ധിപ്പിച്ചു.`
-        : `Connected case to ${clean}.`
+        ? `ഫിസിയോ (${clean}) വിവരങ്ങൾ സേവ് ചെയ്തു.`
+        : `Saved therapist contact (${clean}).`
     );
   };
 
@@ -423,7 +438,34 @@ export function Therapist() {
         )}
       </Card>
 
-      {/* Patient-side: Connect or Update Physiotherapist Gmail */}
+      {/* Uploaded Medical Discharge / Prescription Document */}
+      {patient.medicalDoc && (
+        <Card className="space-y-2.5 !p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-ink">
+              {lang === "ml" ? "അപ്‌ലോഡ് ചെയ്ത മെഡിക്കൽ രേഖ" : "Attached medical record"}
+            </h2>
+            <span className="text-[11px] font-medium text-slate">
+              {new Date(patient.medicalDoc.uploadedAt).toLocaleDateString()}
+            </span>
+          </div>
+          <p className="text-xs font-semibold text-moss">{patient.medicalDoc.name}</p>
+          {patient.medicalDoc.dataUrl?.startsWith("data:image/") && (
+            <img
+              src={patient.medicalDoc.dataUrl}
+              alt={patient.medicalDoc.name}
+              className="max-h-48 w-full rounded-xl border border-line bg-paper object-contain"
+            />
+          )}
+          {patient.medicalDoc.summaryText && (
+            <p className="line-clamp-4 whitespace-pre-line rounded-xl border border-line bg-paper p-3 text-xs leading-relaxed text-slate">
+              {patient.medicalDoc.summaryText}
+            </p>
+          )}
+        </Card>
+      )}
+
+      {/* Patient-side: Connect or Update Physiotherapist Gmail & Phone */}
       {!isPhysio && (
         <Card className="space-y-3">
           <h2 className="text-sm font-bold text-ink">
@@ -458,9 +500,27 @@ export function Therapist() {
               className="w-full rounded-xl border border-fieldLine bg-white px-3.5 py-2.5 text-sm text-ink focus:border-moss focus:outline-none"
             />
           </FormField>
+          <FormField
+            htmlFor="link-physio-phone"
+            label={
+              lang === "ml"
+                ? "ഫോൺ നമ്പർ (അടിയന്തര കോളിനായി)"
+                : "Clinic / physiotherapist phone"
+            }
+          >
+            <input
+              id="link-physio-phone"
+              type="tel"
+              inputMode="tel"
+              value={therapistPhoneInput}
+              onChange={(e) => setTherapistPhoneInput(e.target.value)}
+              placeholder="+91 98XXXXXXXX"
+              className="w-full rounded-xl border border-fieldLine bg-white px-3.5 py-2.5 text-sm text-ink focus:border-moss focus:outline-none"
+            />
+          </FormField>
           <BigButton variant="ghost" onClick={() => void handleLinkTherapist()}>
             <IconMail size={16} />
-            <span>{lang === "ml" ? "ജിമെയിൽ അപ്ഡേറ്റ് ചെയ്യുക" : "Save therapist link"}</span>
+            <span>{lang === "ml" ? "വിവരങ്ങൾ അപ്ഡേറ്റ് ചെയ്യുക" : "Save therapist contact"}</span>
           </BigButton>
           {linkedNotice && (
             <p className="text-xs font-semibold text-moss">{linkedNotice}</p>

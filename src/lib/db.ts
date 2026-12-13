@@ -359,15 +359,37 @@ export async function openSampleRecoveryCase(lang: Lang): Promise<UserAccount> {
 export async function linkCaseTherapist(
   patientId: number,
   therapistEmail: string,
-  therapistName?: string
+  therapistName?: string,
+  therapistPhone?: string
 ): Promise<void> {
   const norm = normalizeEmail(therapistEmail);
-  const found = await findPhysioByEmail(norm);
+  const found = norm ? await findPhysioByEmail(norm) : undefined;
+  const cleanPhone = therapistPhone?.trim() || found?.phone;
   await db.patients.update(patientId, {
-    therapistEmail: norm,
-    therapistName: therapistName?.trim() || found?.name || norm,
-    therapistPhone: found?.phone,
+    therapistEmail: norm || undefined,
+    therapistName: therapistName?.trim() || found?.name || norm || "Physiotherapist",
+    therapistPhone: cleanPhone || undefined,
   });
+}
+
+export async function updateCaseDetails(
+  patientId: number,
+  patch: Partial<Patient>
+): Promise<Patient | undefined> {
+  await db.patients.update(patientId, patch);
+  return db.patients.get(patientId);
+}
+
+export async function backfillTherapistContact(p: Patient): Promise<Patient> {
+  if (!p.id || !p.therapistEmail || p.therapistPhone) return p;
+  const found = await findPhysioByEmail(p.therapistEmail);
+  if (!found?.phone) return p;
+  const patch = {
+    therapistPhone: found.phone,
+    therapistName: p.therapistName || found.name,
+  };
+  await db.patients.update(p.id, patch);
+  return { ...p, ...patch };
 }
 
 export async function activePlan(patientId: number): Promise<Plan | undefined> {

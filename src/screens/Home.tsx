@@ -14,14 +14,17 @@ import {
   IconLogOut,
   IconMail,
   IconMic,
+  IconPhone,
   IconPlay,
   IconPlus,
+  IconShare,
   IconShield,
   IconSpeaker,
   IconUnlock,
 } from "../components/Icons";
 import { EXERCISE_ANATOMY } from "../data/anatomy";
 import { EXERCISES, itemToExercise } from "../data/exercises";
+import { downloadRehabReminderIcs, shareCaregiverChecklist } from "../lib/calendar";
 import { sessionsFor, sessionsToday } from "../lib/db";
 import { evaluateMilestones } from "../lib/milestones";
 import { speak } from "../lib/voice";
@@ -43,6 +46,8 @@ export function Home() {
     advanceMilestoneWeek,
     selectCase,
     setScreen,
+    openNewCase,
+    openEditCase,
     openAnatomy,
     startSessionAt,
     signOut,
@@ -51,6 +56,8 @@ export function Home() {
   const [recent, setRecent] = useState<Session[]>([]);
   const [preview, setPreview] = useState<Exercise | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [showFullHome, setShowFullHome] = useState(false);
+  const [toolNotice, setToolNotice] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -204,10 +211,19 @@ export function Home() {
             <IconSpeaker size={15} />
             <span>{lang === "ml" ? "കേൾക്കുക" : "Listen"}</span>
           </button>
+          {patient.therapistPhone && (
+            <a
+              href={`tel:${patient.therapistPhone.replace(/[^\d+]/g, "")}`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-crimson/25 bg-crimsonSoft px-3 text-xs font-bold text-crimson"
+            >
+              <IconPhone size={14} />
+              <span>{t("callCard", lang)}</span>
+            </a>
+          )}
         </div>
       </header>
 
-      {/* Case Switcher + New Case Action */}
+      {/* Case Switcher + New / Edit Case Actions */}
       <div className="flex items-center justify-between gap-2">
         <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
           {cases.map((c) => {
@@ -228,14 +244,23 @@ export function Home() {
             );
           })}
         </div>
-        <button
-          type="button"
-          onClick={() => setScreen("case_new")}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-moss hover:bg-mossSoft"
-        >
-          <IconPlus size={14} />
-          <span>{lang === "ml" ? "പുതിയ കേസ്" : "New case"}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={openEditCase}
+            className="inline-flex items-center rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-paper"
+          >
+            {lang === "ml" ? "തിരുത്തുക" : "Edit"}
+          </button>
+          <button
+            type="button"
+            onClick={openNewCase}
+            className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-moss hover:bg-mossSoft"
+          >
+            <IconPlus size={14} />
+            <span>{lang === "ml" ? "പുതിയത്" : "New"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Connected Physiotherapist Status Bar */}
@@ -283,8 +308,13 @@ export function Home() {
         </div>
       )}
 
-      {/* 7-Day Adherence Strip */}
-      <WeekStrip sessions={recent} lang={lang} />
+      {/* Calm Senior Mode keeps Home uncluttered; shows essentials above fold and expands details on demand */}
+      {(!seniorMode || showFullHome) && (
+        <>
+          {/* 7-Day Adherence Strip */}
+          <WeekStrip sessions={recent} lang={lang} />
+        </>
+      )}
 
       {/* 4-Week Clinical Milestone Progress Card */}
       <MilestoneJourney
@@ -402,96 +432,161 @@ export function Home() {
         </section>
       )}
 
-      {/* Prescribed Routine Queue */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight text-ink">
-            {t("todayPlan", lang)}
-          </h2>
-          <button
-            type="button"
-            onClick={() => setScreen("therapist")}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-moss hover:underline"
-          >
-            <IconCalendar size={14} />
-            <span>{lang === "ml" ? "4 ആഴ്ച പ്ലാൻ" : "Monthly plan"}</span>
-          </button>
-        </div>
-
-        <div className="space-y-2.5">
-          {plan.items.map((item, idx) => {
-            const ex = itemToExercise(item, patient.affectedSide);
-            const anat = EXERCISE_ANATOMY[ex.id];
-            return (
-              <div
-                key={item.exerciseId}
-                className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-card"
-              >
-                <button
-                  type="button"
-                  onClick={() => setPreview(ex)}
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-xs font-extrabold text-moss tabular-nums">
-                    0{idx + 1}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[15px] font-bold text-ink">
-                      {ex.name[lang]}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-slate">
-                      {anat.activeSummary[lang]}
-                    </p>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate">
-                      <span className="rounded-md bg-mossSoft px-2 py-0.5 text-moss tabular-nums">
-                        {item.sets} × {item.reps} {t("rep", lang)}
-                      </span>
-                      <span className="tabular-nums">{ex.angle.targetAngle}°</span>
-                    </div>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openAnatomy(ex.id)}
-                  aria-label={`View 3D anatomy of ${ex.name.en}`}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink hover:bg-mossSoft hover:text-moss"
-                >
-                  <IconChevronRight size={17} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Family Voice Encouragement Recorder & Player */}
-      {patient.id && (
-        <FamilyVoiceCard patientId={patient.id} lang={lang} mode="manage" />
+      {seniorMode && (
+        <button
+          type="button"
+          onClick={() => setShowFullHome((v) => !v)}
+          className="flex w-full items-center justify-center rounded-xl border border-line bg-white px-4 py-3 text-xs font-bold text-ink"
+        >
+          {showFullHome
+            ? lang === "ml"
+              ? "കൂടുതൽ വിവരങ്ങൾ മറയ്ക്കുക"
+              : "Hide extra cards (Calm Senior view)"
+            : lang === "ml"
+            ? `എല്ലാ വ്യായാമങ്ങളും (${plan.items.length}) & കുടുംബ സഹായവും കാണുക`
+            : `Show full exercise list (${plan.items.length}) & family tools`}
+        </button>
       )}
 
-      {/* Clinical Safety Rule */}
-      <Card className="!p-4">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimsonSoft text-crimson">
-            <IconShield size={16} />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-ink">
-              {lang === "ml"
-                ? "സുരക്ഷിത വ്യായാമ നിർദ്ദേശം (Maheshwari 7th Ed.)"
-                : "Clinical safety rule (Maheshwari 7th Ed.)"}
-            </p>
-            <p className="mt-0.5 text-xs leading-relaxed text-slate">
-              {lang === "ml"
-                ? "വളരെ പതുക്കെ, സ്വന്തം നിയന്ത്രണത്തിൽ മാത്രം ചലിപ്പിക്കുക. ഒടിഞ്ഞ സന്ധികളിൽ തിരുമ്മുകയോ ബലമായി വലിക്കുകയോ ചെയ്യരുത്."
-                : "Move very slowly within pain-free active range. Never massage or forcefully stretch a stiff post-fracture joint."}
-            </p>
-          </div>
-        </div>
-      </Card>
+      {(!seniorMode || showFullHome) && (
+        <>
+          {/* Prescribed Routine Queue */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold tracking-tight text-ink">
+                {t("todayPlan", lang)}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setScreen("therapist")}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-moss hover:underline"
+              >
+                <IconCalendar size={14} />
+                <span>{lang === "ml" ? "4 ആഴ്ച പ്ലാൻ" : "Monthly plan"}</span>
+              </button>
+            </div>
 
-      <InstallBanner lang={lang} />
+            <div className="space-y-2.5">
+              {plan.items.map((item, idx) => {
+                const ex = itemToExercise(item, patient.affectedSide);
+                const anat = EXERCISE_ANATOMY[ex.id];
+                return (
+                  <div
+                    key={item.exerciseId}
+                    className="flex items-center gap-3 rounded-2xl border border-line bg-white p-3.5 shadow-card"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreview(ex)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-xs font-extrabold text-moss tabular-nums">
+                        0{idx + 1}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[15px] font-bold text-ink">
+                          {ex.name[lang]}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-slate">
+                          {anat.activeSummary[lang]}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate">
+                          <span className="rounded-md bg-mossSoft px-2 py-0.5 text-moss tabular-nums">
+                            {item.sets} × {item.reps} {t("rep", lang)}
+                          </span>
+                          <span className="tabular-nums">{ex.angle.targetAngle}°</span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openAnatomy(ex.id)}
+                      aria-label={`View 3D anatomy of ${ex.name.en}`}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-paper text-ink hover:bg-mossSoft hover:text-moss"
+                    >
+                      <IconChevronRight size={17} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Daily Calendar Reminder & Caregiver Setup Actions */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => {
+                downloadRehabReminderIcs(patient, plan, lang);
+                setToolNotice(
+                  lang === "ml"
+                    ? "കലണ്ടർ റിമൈൻഡർ (.ics) ഫോണിൽ സേവ് ചെയ്തു."
+                    : "Saved 3x/week calendar reminder (.ics)."
+                );
+              }}
+              className="flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5 text-xs font-bold text-ink hover:bg-paper"
+            >
+              <IconCalendar size={15} className="text-moss" />
+              <span>
+                {lang === "ml" ? "കലണ്ടർ റിമൈൻഡർ ചേർക്കുക" : "Add 3x/wk reminder (.ics)"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await shareCaregiverChecklist(patient, lang);
+                setToolNotice(
+                  res === "whatsapp"
+                    ? lang === "ml"
+                      ? "കുടുംബാംഗത്തിന് WhatsApp സഹായം തുറന്നു."
+                      : "Opened caregiver checklist in WhatsApp."
+                    : lang === "ml"
+                    ? "സഹായ കുറിപ്പ് പങ്കിട്ടു."
+                    : "Caregiver setup guide shared."
+                );
+              }}
+              className="flex items-center justify-center gap-2 rounded-xl border border-line bg-white px-3 py-2.5 text-xs font-bold text-ink hover:bg-paper"
+            >
+              <IconShare size={15} className="text-moss" />
+              <span>
+                {lang === "ml" ? "കുടുംബ സഹായ ഗൈഡ്" : "Caregiver setup guide"}
+              </span>
+            </button>
+          </div>
+          {toolNotice && (
+            <p className="text-center text-xs font-semibold text-moss">{toolNotice}</p>
+          )}
+
+          {/* Family Voice Encouragement Recorder & Player */}
+          {patient.id && (
+            <FamilyVoiceCard patientId={patient.id} lang={lang} mode="manage" />
+          )}
+
+          {/* Clinical Safety Rule */}
+          <Card className="!p-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-crimsonSoft text-crimson">
+                <IconShield size={16} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ink">
+                  {lang === "ml"
+                    ? "സുരക്ഷിത വ്യായാമ നിർദ്ദേശം (Maheshwari 7th Ed.)"
+                    : "Clinical safety rule (Maheshwari 7th Ed.)"}
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate">
+                  {lang === "ml"
+                    ? "വളരെ പതുക്കെ, സ്വന്തം നിയന്ത്രണത്തിൽ മാത്രം ചലിപ്പിക്കുക. ഒടിഞ്ഞ സന്ധികളിൽ തിരുമ്മുകയോ ബലമായി വലിക്കുകയോ ചെയ്യരുത്."
+                    : "Move very slowly within pain-free active range. Never massage or forcefully stretch a stiff post-fracture joint."}
+                </p>
+              </div>
+            </div>
+          </Card>
+
+          <InstallBanner lang={lang} />
+        </>
+      )}
 
       <VoiceAssistantSheet
         open={voiceOpen}
