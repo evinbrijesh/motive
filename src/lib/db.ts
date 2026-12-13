@@ -197,6 +197,27 @@ export async function openSampleRecoveryCase(lang: Lang): Promise<UserAccount> {
   if (existing?.id) {
     const cases = await casesForPatientAccount(existing.id);
     if (cases.length > 0) {
+      const sampleCase = cases[0];
+      if (sampleCase.id) {
+        // Normalize any older inverted seated_knee_extension demo seed logs (76..86 -> 14..4 lag)
+        const existingSessions = await db.sessions
+          .where("patientId")
+          .equals(sampleCase.id)
+          .toArray();
+        for (const sess of existingSessions) {
+          let changed = false;
+          const fixedLogs = sess.logs.map((l) => {
+            if (l.exerciseId === "seated_knee_extension" && l.peakAngle > 55) {
+              changed = true;
+              return { ...l, peakAngle: Math.max(0, 90 - l.peakAngle) };
+            }
+            return l;
+          });
+          if (changed && sess.id) {
+            await db.sessions.update(sess.id, { logs: fixedLogs });
+          }
+        }
+      }
       setStoredAccountId(existing.id);
       await db.accounts.update(existing.id, { lang });
       return { ...existing, lang };
@@ -322,7 +343,7 @@ export async function openSampleRecoveryCase(lang: Lang): Promise<UserAccount> {
           plannedReps: 20,
           completedReps: 20,
           targetReps: 20,
-          peakAngle: Math.max(0, 90 - s.extPeak),
+          peakAngle: s.extPeak,
           quality: s.quality,
           skipped: false,
           reps: [],

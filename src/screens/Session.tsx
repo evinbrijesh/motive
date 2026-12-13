@@ -89,9 +89,14 @@ export function Session() {
     );
   }
 
-  const save = async (finalPain: number, redFlag: boolean) => {
+  const save = async (
+    finalPain: number,
+    redFlag: boolean,
+    extraNote?: string,
+    goToSummary = !redFlag
+  ) => {
     const mergedNote = [
-      redFlag ? "Patient reported high or rising pain; session stopped." : "",
+      extraNote || (redFlag ? "Patient reported high or rising pain; session stopped." : ""),
       ...voiceNotes,
     ]
       .filter(Boolean)
@@ -109,7 +114,7 @@ export function Session() {
     };
     const id = await db.sessions.add(session);
     setLastSession({ ...session, id }, redFlag);
-    setScreen("summary");
+    if (goToSummary) setScreen("summary");
   };
 
   if (phase === "pain") {
@@ -157,6 +162,18 @@ export function Session() {
             onClick={() => {
               if (painBefore !== null && painBefore >= 7) {
                 setPhase("redflag");
+                speak(
+                  lang === "ml"
+                    ? "ഇന്ന് വ്യായാമം നിർത്തുക. ഫിസിയോതെറാപ്പിസ്റ്റിനെ വിളിക്കുക."
+                    : "Pain is high. Stopping today's session safely; please contact your physiotherapist.",
+                  lang
+                );
+                void save(
+                  painBefore,
+                  true,
+                  `Pre-session pain ${painBefore}/10; session halted safely before starting.`,
+                  false
+                );
                 return;
               }
               speak(
@@ -243,7 +260,7 @@ export function Session() {
                     : "Please stop today and call your physiotherapist.",
                   lang
                 );
-                void save(p, true);
+                void save(p, true, undefined, false);
                 return;
               }
               speak(
@@ -277,15 +294,54 @@ export function Session() {
           </p>
         </div>
 
-        <a
-          href={`tel:${patient.therapistPhone || plan.therapistName}`}
-          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-white py-4 text-base font-bold text-ink shadow-card"
-        >
-          <IconPhone size={18} className="text-crimson" />
-          <span>
-            {t("callCard", lang)} · {plan.therapistName}
-          </span>
-        </a>
+        {(() => {
+          const cleanPhone = patient.therapistPhone?.replace(/[^\d+]/g, "") ?? "";
+          if (cleanPhone.length >= 7) {
+            return (
+              <a
+                href={`tel:${cleanPhone}`}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-white py-4 text-base font-bold text-ink shadow-card"
+              >
+                <IconPhone size={18} className="text-crimson" />
+                <span>
+                  {t("callCard", lang)} · {patient.therapistName || plan.therapistName} (
+                  {patient.therapistPhone})
+                </span>
+              </a>
+            );
+          }
+          if (patient.therapistEmail) {
+            return (
+              <div className="space-y-2">
+                <a
+                  href={`mailto:${patient.therapistEmail}?subject=${encodeURIComponent(
+                    `Motive Urgent Pain Alert: ${patient.nameEn || patient.name}`
+                  )}`}
+                  className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-line bg-white py-4 text-base font-bold text-ink shadow-card"
+                >
+                  <IconPhone size={18} className="text-crimson" />
+                  <span>
+                    {lang === "ml"
+                      ? `ഫിസിയോയ്ക്ക് ഇമെയിൽ അയക്കുക · ${patient.therapistEmail}`
+                      : `Email therapist · ${patient.therapistEmail}`}
+                  </span>
+                </a>
+                <p className="text-center text-xs text-slate">
+                  {lang === "ml"
+                    ? "ഫോൺ നമ്പർ സേവ് ചെയ്തിട്ടില്ല. നിങ്ങളുടെ ഫിസിയോതെറാപ്പിസ്റ്റിനെ നേരിട്ട് വിളിക്കുക."
+                    : "No therapist phone number saved on file. Call your clinic directly or alert via Gmail."}
+                </p>
+              </div>
+            );
+          }
+          return (
+            <div className="rounded-xl border border-crimson/25 bg-crimsonSoft/60 px-4 py-3 text-center text-xs font-semibold text-ink">
+              {lang === "ml"
+                ? "ഫിസിയോതെറാപ്പിസ്റ്റിന്റെ ഫോൺ നമ്പർ ലഭ്യമല്ല. ഉടൻ ക്ലിനിക്കിൽ നേരിട്ട് ബന്ധപ്പെടുക."
+                : "No therapist phone number saved on file. Please call your physiotherapist or clinic directly."}
+            </div>
+          );
+        })()}
 
         <p className="text-center text-xs text-slate">
           {lang === "ml"

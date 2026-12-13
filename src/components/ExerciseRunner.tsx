@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CameraStage, type StageState } from "./CameraStage";
+import { CameraStage, type CameraFacing, type StageState } from "./CameraStage";
 import { Demo3D } from "./Demo3D";
 import { EXERCISE_ANATOMY } from "../data/anatomy";
+import { isCameraReady } from "../data/exercises";
 import { BigButton, t } from "./ui";
 import { IconCamera, IconHand, IconMic, IconShield, IconSpeaker } from "./Icons";
 import { HelpSheet } from "./HelpSheet";
@@ -44,6 +45,7 @@ export function ExerciseRunner({
   const [help, setHelp] = useState(false);
   const [seen, setSeen] = useState(false);
   const [mode, setMode] = useState<"intro" | "countdown" | "camera" | "manual">("intro");
+  const [camFacing, setCamFacing] = useState<CameraFacing>("user");
   const [nextMode, setNextMode] = useState<"camera" | "manual">("camera");
   const [countdownVal, setCountdownVal] = useState(3);
   const [manualReps, setManualReps] = useState(0);
@@ -55,6 +57,7 @@ export function ExerciseRunner({
   const lastSpokenMilestoneRep = useRef(0);
 
   const anatomy = EXERCISE_ANATOMY[exercise.id];
+  const cameraRecommended = isCameraReady(exercise.id);
 
   // Dictate full setup and ask if patient is ready during the 3D preview
   useEffect(() => {
@@ -111,6 +114,35 @@ export function ExerciseRunner({
     }, 4000);
     return () => clearInterval(id);
   }, [mode, exercise.cues, lang]);
+
+  // Keep phone screen awake while patient exercises 2m away in camera or manual mode
+  useEffect(() => {
+    if (mode !== "camera" && mode !== "manual") return;
+    let active = true;
+    let sentinel: { release?: () => Promise<void> } | null = null;
+    const req = async () => {
+      try {
+        const wl = (navigator as Navigator & {
+          wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+        }).wakeLock;
+        if (wl && active && document.visibilityState === "visible") {
+          sentinel = await wl.request("screen");
+        }
+      } catch {
+        /* ignored on unsupported browsers or battery-saver restrictions */
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === "visible") void req();
+    };
+    void req();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVis);
+      void sentinel?.release?.().catch(() => {});
+    };
+  }, [mode]);
 
   const buildLog = useCallback(
     (stopped: boolean): ExerciseLog => {
@@ -332,36 +364,81 @@ export function ExerciseRunner({
             {t("readyQuestion", lang)}
           </p>
 
-          <button
-            type="button"
-            onClick={() => beginCountdown("camera")}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-[15px] font-bold text-ink transition hover:bg-paper active:scale-[0.99]"
-          >
-            <IconCamera size={18} className="text-moss" />
-            <span>
+          {!cameraRecommended && (
+            <p className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-2 text-center text-xs text-white/80">
               {lang === "ml"
-                ? "തയ്യാറാണ്, ക്യാമറ തുടങ്ങുക"
-                : "Yes, I'm ready (Camera)"}
-            </span>
-          </button>
+                ? "ഈ വ്യായാമത്തിലെ ചെറിയ / ഐസോമെട്രിക് ചലനങ്ങൾക്ക് 3D മാർഗ്ഗനിർദ്ദേശത്തോടുകൂടിയ മാനുവൽ മോഡാണ് ഏറ്റവും കൃത്യം."
+                : "Guided Manual pacer is recommended for static holds or small-joint exercises."}
+            </p>
+          )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => beginCountdown("manual")}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 py-3 text-xs font-semibold text-white hover:bg-white/15"
-            >
-              <IconHand size={15} />
-              <span>{lang === "ml" ? "തയ്യാറാണ് (മാനുവൽ)" : "Ready (Manual)"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={skipExercise}
-              className="rounded-xl border border-white/12 bg-white/[0.05] py-3 text-xs font-semibold text-white/75 hover:text-white"
-            >
-              {t("skip", lang)}
-            </button>
-          </div>
+          {cameraRecommended ? (
+            <>
+              <button
+                type="button"
+                onClick={() => beginCountdown("camera")}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-[15px] font-bold text-ink transition hover:bg-paper active:scale-[0.99]"
+              >
+                <IconCamera size={18} className="text-moss" />
+                <span>
+                  {lang === "ml"
+                    ? "തയ്യാറാണ്, ക്യാമറ തുടങ്ങുക"
+                    : "Yes, I'm ready (Camera)"}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => beginCountdown("manual")}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 py-3 text-xs font-semibold text-white hover:bg-white/15"
+                >
+                  <IconHand size={15} />
+                  <span>{lang === "ml" ? "തയ്യാറാണ് (മാനുവൽ)" : "Ready (Manual)"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={skipExercise}
+                  className="rounded-xl border border-white/12 bg-white/[0.05] py-3 text-xs font-semibold text-white/75 hover:text-white"
+                >
+                  {t("skip", lang)}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => beginCountdown("manual")}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-white py-3.5 text-[15px] font-bold text-ink transition hover:bg-paper active:scale-[0.99]"
+              >
+                <IconHand size={18} className="text-moss" />
+                <span>
+                  {lang === "ml"
+                    ? "തയ്യാറാണ്, 3D പെയ്സർ തുടങ്ങുക (മാനുവൽ)"
+                    : "Yes, I'm ready (Guided Manual)"}
+                </span>
+              </button>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => beginCountdown("camera")}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 py-3 text-xs font-semibold text-white hover:bg-white/15"
+                >
+                  <IconCamera size={15} />
+                  <span>{lang === "ml" ? "ക്യാമറ ഉപയോഗിക്കുക" : "Use Camera"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={skipExercise}
+                  className="rounded-xl border border-white/12 bg-white/[0.05] py-3 text-xs font-semibold text-white/75 hover:text-white"
+                >
+                  {t("skip", lang)}
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <HelpSheet
@@ -516,7 +593,14 @@ export function ExerciseRunner({
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-studio text-white">
-      <CameraStage exercise={exercise} active={mode === "camera" && !help} onFrame={onFrame} />
+      <CameraStage
+        exercise={exercise}
+        active={mode === "camera" && !help}
+        onFrame={onFrame}
+        facing={camFacing}
+        onFacingChange={setCamFacing}
+        lang={lang}
+      />
 
       {/* Top HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/85 via-black/45 to-transparent px-4 pb-6 pt-4">
@@ -533,6 +617,22 @@ export function ExerciseRunner({
               <p className="text-xs text-white/75">{anatomy.activeSummary[lang]}</p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setCamFacing((prev) => (prev === "user" ? "environment" : "user"))
+                }
+                aria-label={lang === "ml" ? "ക്യാമറ തിരിക്കുക" : "Flip camera"}
+                className="rounded-xl border border-white/20 bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white"
+              >
+                {camFacing === "user"
+                  ? lang === "ml"
+                    ? "പിൻ ക്യാമറ"
+                    : "Rear"
+                  : lang === "ml"
+                  ? "മുൻ ക്യാമറ"
+                  : "Front"}
+              </button>
               <button
                 type="button"
                 onClick={() => setMode("manual")}

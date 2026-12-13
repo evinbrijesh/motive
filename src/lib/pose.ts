@@ -18,30 +18,45 @@ let landmarker: PoseLandmarker | null = null;
 let loading: Promise<PoseLandmarker> | null = null;
 
 /**
- * Loads the lite model once. The WASM and the .task file come from Google's
- * CDN; cache them with a service worker for offline sessions.
+ * Loads the lite pose model from local bundled static assets (/mediapipe/) so
+ * Camera mode works completely offline on the very first run, falling back
+ * from GPU to CPU delegate on budget phones if needed.
  */
 export async function getLandmarker(): Promise<PoseLandmarker> {
   if (landmarker) return landmarker;
   if (loading) return loading;
   loading = (async () => {
-    const fileset = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-    );
-    landmarker = await PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-        delegate: "GPU",
-      },
-      runningMode: "VIDEO",
-      numPoses: 1,
-      minPoseDetectionConfidence: 0.5,
-      minPosePresenceConfidence: 0.5,
-      minTrackingConfidence: 0.5,
-    });
+    const fileset = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
+    try {
+      landmarker = await PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: {
+          modelAssetPath: "/mediapipe/pose_landmarker_lite.task",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+    } catch {
+      landmarker = await PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: {
+          modelAssetPath: "/mediapipe/pose_landmarker_lite.task",
+          delegate: "CPU",
+        },
+        runningMode: "VIDEO",
+        numPoses: 1,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      });
+    }
     return landmarker;
-  })();
+  })().catch((err) => {
+    loading = null;
+    throw err;
+  });
   return loading;
 }
 

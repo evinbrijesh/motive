@@ -4,7 +4,7 @@ import { MotivationGuide } from "../components/MotivationGuide";
 import { IconAward, IconCheck, IconShare, IconShield, IconSpeaker, IconUnlock } from "../components/Icons";
 import { EXERCISES } from "../data/exercises";
 import { sessionsFor } from "../lib/db";
-import { evaluateMilestones } from "../lib/milestones";
+import { displayExerciseAngle, evaluateMilestones } from "../lib/milestones";
 import { buildMotivationGuide } from "../lib/motivation";
 import { shareReport } from "../lib/report";
 import { speak, stopSpeaking } from "../lib/voice";
@@ -20,7 +20,7 @@ export function Summary() {
 
   useEffect(() => {
     if (!patient?.id) return;
-    void sessionsFor(patient.id, 30).then(setHistory);
+    void sessionsFor(patient.id, 365).then(setHistory);
   }, [patient?.id]);
 
   const allSessions =
@@ -61,10 +61,14 @@ export function Summary() {
   const sessionCount = allSessions.length;
   const activeWeek = plan.activeWeek ?? 1;
 
-  const firstPeak =
-    allSessions[0]?.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0) ?? 0;
-  const todayPeak = lastSession.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0);
-  const romDelta = todayPeak - firstPeak;
+  const todayPeak = lastSession.logs.reduce(
+    (m, l) =>
+      l.completedReps > 0
+        ? Math.max(m, displayExerciseAngle(l.exerciseId, l.peakAngle))
+        : m,
+    0
+  );
+  const romDelta = milestoneEval.romGainDeg;
 
   const send = async () => {
     setBusy(true);

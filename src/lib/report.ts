@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import type { Patient, Plan, Session } from "../types";
 import { EXERCISES } from "../data/exercises";
-import { evaluateMilestones } from "./milestones";
+import { displayExerciseAngle, evaluateMilestones } from "./milestones";
 
 /**
  * The physiotherapist report.
@@ -108,7 +108,9 @@ export function buildReport(
     if (!logs.length) continue;
     const planned = logs.reduce((n, l) => n + l.plannedReps, 0);
     const done = logs.reduce((n, l) => n + l.completedReps, 0);
-    const peak = Math.max(...logs.map((l) => l.peakAngle));
+    const peak = Math.max(
+      ...logs.map((l) => displayExerciseAngle(id, l.peakAngle))
+    );
     const quality = Math.round(
       (logs.reduce((n, l) => n + l.quality, 0) / logs.length) * 100
     );
@@ -118,10 +120,18 @@ export function buildReport(
     doc.text(`${peak} deg`, left + 335, y);
     doc.text(`${quality}%`, left + 425, y);
     y += 15;
+    if (y > 760) {
+      doc.addPage();
+      y = 56;
+    }
   }
 
   // Pain per session
   y += 12;
+  if (y > 750) {
+    doc.addPage();
+    y = 56;
+  }
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.text("Pain per session (0-10)", left, y);
@@ -140,6 +150,10 @@ export function buildReport(
   }
 
   y += 10;
+  if (y > 750) {
+    doc.addPage();
+    y = 56;
+  }
   doc.setFontSize(8);
   doc.setTextColor(110);
   doc.text(

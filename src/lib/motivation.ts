@@ -236,10 +236,8 @@ export function buildMotivationGuide(
     freedoms.find((f) => f.week === evalData.activeWeek + 1) ?? null;
 
   const doneReps = lastSession.logs.reduce((n, l) => n + l.completedReps, 0);
-  const todayPeak = lastSession.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0);
-  const firstPeak =
-    allSessions[0]?.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0) ?? 0;
-  const romGain = Math.max(0, Math.round(todayPeak - firstPeak));
+  const todayPeak = evalData.active.bestPeakAngle || lastSession.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0);
+  const romGain = evalData.romGainDeg;
 
   // Weekly safe rhythm (last 7 days) honors rest days as Healing Days
   const sevenDaysAgo = Date.now() - 7 * 864e5;

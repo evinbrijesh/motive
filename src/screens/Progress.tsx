@@ -14,7 +14,12 @@ import { MilestoneJourney } from "../components/MilestoneJourney";
 import { IconShare } from "../components/Icons";
 import { EXERCISES } from "../data/exercises";
 import { sessionsFor } from "../lib/db";
-import { evaluateMilestones } from "../lib/milestones";
+import {
+  displayExerciseAngle,
+  displayTargetAngle,
+  evaluateMilestones,
+  isExtensionExercise,
+} from "../lib/milestones";
 import { shareFamilyUpdate } from "../lib/motivation";
 import { shareReport } from "../lib/report";
 import { useApp } from "../store";
@@ -50,7 +55,7 @@ export function Progress() {
     }
     let alive = true;
     setLoading(true);
-    void sessionsFor(patient.id, 60)
+    void sessionsFor(patient.id, 365)
       .then((rows) => {
         if (alive) setSessions(rows);
       })
@@ -62,6 +67,7 @@ export function Progress() {
     };
   }, [patient?.id]);
 
+  const isExt = isExtensionExercise(pick);
   const data = useMemo(
     () =>
       sessions.map((s) => {
@@ -71,7 +77,8 @@ export function Progress() {
             day: "numeric",
             month: "short",
           }),
-          peak: log?.peakAngle ?? null,
+          peak:
+            log != null ? displayExerciseAngle(pick, log.peakAngle) : null,
           pain: s.painAfter,
         };
       }),
@@ -82,9 +89,10 @@ export function Progress() {
   const last = [...data].reverse().find((d) => d.peak != null)?.peak ?? 0;
   const gain = last - first;
   const latestPain = sessions[sessions.length - 1]?.painAfter ?? 0;
-  const targetAngle =
+  const rawTargetAngle =
     plan?.items.find((i) => i.exerciseId === pick)?.targetAngle ??
     EXERCISES[pick].angle.targetAngle;
+  const targetAngle = displayTargetAngle(pick, rawTargetAngle);
 
   const handleShare = async () => {
     if (!patient || !plan) return;
@@ -219,13 +227,13 @@ export function Progress() {
               <div>
                 <h2 className="text-sm font-bold text-ink">
                   {lang === "ml"
-                    ? `${EXERCISES[pick].name.ml}: ചലന കോൺ`
-                    : `${EXERCISES[pick].name.en}: peak angle per session`}
+                    ? `${EXERCISES[pick].name.ml}: ${isExt ? "നിവർത്തൽ വളർച്ച" : "ചലന കോൺ"}`
+                    : `${EXERCISES[pick].name.en}: ${isExt ? "extension achieved" : "peak angle per session"}`}
                 </h2>
                 <p className="text-xs text-slate">
                   {lang === "ml"
-                    ? `ലക്ഷ്യം: ${targetAngle}°`
-                    : `Therapist target: ${targetAngle}°`}
+                    ? `ലക്ഷ്യം: ${targetAngle}°${isExt ? ` (നിവർത്തൽ പരിധി ${rawTargetAngle}°)` : ""}`
+                    : `Therapist target: ${targetAngle}°${isExt ? ` (${rawTargetAngle}° lag goal)` : ""}`}
                 </p>
               </div>
               <span className="rounded-lg bg-mossSoft px-2.5 py-1 text-xs font-bold text-moss tabular-nums">

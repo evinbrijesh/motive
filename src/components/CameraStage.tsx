@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { drawSkeleton, getLandmarker, measure } from "../lib/pose";
-import type { Exercise } from "../types";
+import type { Exercise, Lang } from "../types";
+
+export type CameraFacing = "user" | "environment";
 
 export interface StageState {
   value: number;
@@ -12,21 +14,37 @@ export interface StageState {
  * Live camera view with skeleton overlay.
  *
  * Nothing is recorded or uploaded. Frames are read in memory, reduced to an
- * angle, and dropped. That is both the privacy story and the storage story.
+ * angle, and dropped. Defaults to the front camera ("user") for solo home
+ * patients while allowing 1-tap switching to the rear camera ("environment").
  */
 export function CameraStage({
   exercise,
   active,
   onFrame,
+  facing: controlledFacing,
+  onFacingChange,
+  lang = "en",
 }: {
   exercise: Exercise;
   active: boolean;
   onFrame: (s: StageState) => void;
+  facing?: CameraFacing;
+  onFacingChange?: (next: CameraFacing) => void;
+  lang?: Lang;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<"starting" | "live" | "error">("starting");
   const [error, setError] = useState<string>("");
+  const [internalFacing, setInternalFacing] = useState<CameraFacing>("user");
+  const facing = controlledFacing ?? internalFacing;
+
+  const toggleFacing = () => {
+    const next: CameraFacing = facing === "user" ? "environment" : "user";
+    if (onFacingChange) onFacingChange(next);
+    else setInternalFacing(next);
+  };
+
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
   const exerciseRef = useRef(exercise);
@@ -39,23 +57,31 @@ export function CameraStage({
     let raf = 0;
     let cancelled = false;
     let lastVideoTime = -1;
+    setStatus("starting");
+    setError("");
 
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: { ideal: "environment" },
+            facingMode: { ideal: facing },
             width: { ideal: 1280 },
             height: { ideal: 720 },
           },
           audio: false,
         });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         const video = videoRef.current!;
         video.srcObject = stream;
         await video.play();
+        if (cancelled) return;
         setStatus("live");
 
         const landmarker = await getLandmarker();
+        if (cancelled) return;
 
         const loop = () => {
           if (cancelled) return;
@@ -93,6 +119,7 @@ export function CameraStage({
         };
         loop();
       } catch (e) {
+        if (cancelled) return;
         setStatus("error");
         setError(
           e instanceof Error
@@ -109,7 +136,9 @@ export function CameraStage({
       cancelAnimationFrame(raf);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [exercise.id]);
+  }, [exercise.id, facing]);
+
+  const mirrorCls = facing === "user" ? "-scale-x-100" : "";
 
   return (
     <div className="relative overflow-hidden rounded-3xl bg-black aspect-[3/4] w-full">
@@ -118,22 +147,43 @@ export function CameraStage({
         playsInline
         muted
         autoPlay
-        className="absolute inset-0 h-full w-full object-cover"
+        className={`absolute inset-0 h-full w-full object-cover ${mirrorCls}`}
       />
       <canvas
         ref={canvasRef}
-        className="absolute inset-0 h-full w-full object-cover"
+        className={`absolute inset-0 h-full w-full object-cover ${mirrorCls}`}
       />
+      {!onFacingChange && (
+        <button
+          type="button"
+          onClick={toggleFacing}
+          className="absolute right-3 top-3 z-20 rounded-xl border border-white/25 bg-black/65 px-3 py-1.5 text-xs font-semibold text-white"
+        >
+          {facing === "user"
+            ? lang === "ml"
+              ? "പിൻ ക്യാമറ"
+              : "Rear cam"
+            : lang === "ml"
+            ? "മുൻ ക്യാമറ"
+            : "Front cam"}
+        </button>
+      )}
       {status !== "live" && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/70 p-6 text-center text-white">
           {status === "starting" ? (
-            <p className="text-lg">Camera starting…</p>
+            <p className="text-lg">
+              {lang === "ml" ? "ക്യാമറ തുടങ്ങുന്നു..." : "Camera starting..."}
+            </p>
           ) : (
             <div>
-              <p className="text-lg font-semibold">Camera unavailable</p>
+              <p className="text-lg font-semibold">
+                {lang === "ml" ? "ക്യാമറ ലഭ്യമല്ല" : "Camera unavailable"}
+              </p>
               <p className="mt-2 text-base opacity-80">{error}</p>
               <p className="mt-3 text-base opacity-80">
-                You can still follow the demonstration and do the exercise.
+                {lang === "ml"
+                  ? "നിർദ്ദേശങ്ങൾ കണ്ട് മാനുവൽ രീതിയിൽ വ്യായാമം തുടരാം."
+                  : "You can still follow the 3D demonstration in Manual mode."}
               </p>
             </div>
           )}

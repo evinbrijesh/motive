@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BigButton, Card, FormField, LangToggle, t } from "../components/ui";
 import { MilestoneJourney } from "../components/MilestoneJourney";
 import {
@@ -14,9 +14,8 @@ import {
 } from "../components/Icons";
 import { EXERCISE_ANATOMY } from "../data/anatomy";
 import {
-  ARM_TEMPLATE_PLAN,
+  buildMonthlyPlan,
   EXERCISES,
-  TEMPLATE_PLAN,
 } from "../data/exercises";
 import {
   db,
@@ -25,6 +24,7 @@ import {
   sessionsFor,
   updateCasePhase,
 } from "../lib/db";
+import { evaluateMilestones } from "../lib/milestones";
 import { shareReport } from "../lib/report";
 import { useApp } from "../store";
 import type { ExerciseId, MonthlyWeekPlan, PlanItem, RehabPhase, Session } from "../types";
@@ -56,6 +56,7 @@ export function Therapist() {
   );
   const [sessions, setSessions] = useState<Session[]>([]);
   const [saved, setSaved] = useState(false);
+  const [pendingRegionPreset, setPendingRegionPreset] = useState<"hip" | "arm" | null>(null);
   const justSavedPlanIdRef = useRef<number | undefined>(undefined);
 
   // Patient-side therapist Gmail connector
@@ -85,13 +86,19 @@ export function Therapist() {
     setTherapistEmailInput(patient?.therapistEmail ?? "");
     setTherapistNameInput(patient?.therapistName ?? "");
     setEncouragementNote(patient?.therapistNote ?? "");
+    setPendingRegionPreset(null);
     setLinkedNotice("");
   }, [patient?.id, patient?.therapistEmail, patient?.therapistName, patient?.therapistNote]);
 
   useEffect(() => {
-    if (patient?.id) void sessionsFor(patient.id, 30).then(setSessions);
+    if (patient?.id) void sessionsFor(patient.id, 365).then(setSessions);
     else setSessions([]);
   }, [patient?.id]);
+
+  const milestoneEval = useMemo(
+    () => (plan ? evaluateMilestones(plan, sessions) : null),
+    [plan, sessions]
+  );
 
   // Empty state for physiotherapist with no connected patient cases yet
   if (isPhysio && (!patient || !plan)) {
@@ -143,9 +150,16 @@ export function Therapist() {
   if (!patient || !plan) return null;
 
   const switchWeek = (wk: 1 | 2 | 3 | 4) => {
+    const syncedSchedule = weeklySchedule.map((w) =>
+      w.week === selectedWeek
+        ? { ...w, items, milestone: { ...w.milestone, [lang]: milestone } }
+        : w
+    );
+    setWeeklySchedule(syncedSchedule);
     setSelectedWeek(wk);
+    setPendingRegionPreset(null);
     setSaved(false);
-    const found = weeklySchedule.find((w) => w.week === wk);
+    const found = syncedSchedule.find((w) => w.week === wk);
     if (found) {
       setItems(found.items);
       setMilestone(found.milestone[lang]);
@@ -170,21 +184,44 @@ export function Therapist() {
 
   const applyPreset = (kind: "hip" | "arm") => {
     setSaved(false);
-    if (kind === "hip") {
-      setItems(TEMPLATE_PLAN);
-      setMilestone(
-        lang === "ml"
-          ? "ആഴ്ച 2: പിന്തുണയോടെ നടക്കലും 70° മുട്ട് വളയ്ക്കലും"
-          : "Week 2: Supported walking and 70 deg active knee flexion"
-      );
-    } else {
-      setItems(ARM_TEMPLATE_PLAN);
-      setMilestone(
-        lang === "ml"
-          ? "ആഴ്ച 2: കൈമുട്ടും മണിബന്ധവും സുഖമായി ചലിപ്പിക്കുക"
-          : "Week 2: Pain-free active elbow and Colles wrist mobilisation"
-      );
-    }
+    const targetLimb = kind === "arm" ? "arm" : "leg";
+    const generated = buildMonthlyPlan(
+      kind === "hip" ? "hip_fracture" : "elbow_rehab",
+      lang
+    );
+    const weekTemplate =
+      generated.weeklySchedule.find((w) => w.week === selectedWeek) ??
+      generated.weeklySchedule[0];
+
+    const hasOtherRegionWeeks = weeklySchedule.some(
+      (w) =>
+        w.week !== selectedWeek &&
+        w.items.some((i) => EXERCISE_ANATOMY[i.exerciseId].limb !== targetLimb)
+    );
+
+    setItems(weekTemplate.items);
+    setMilestone(weekTemplate.milestone[lang]);
+    setWeeklySchedule((prev) =>
+      prev.length
+        ? prev.map((w) => (w.week === selectedWeek ? weekTemplate : w))
+        : generated.weeklySchedule
+    );
+    setPendingRegionPreset(hasOtherRegionWeeks ? kind : null);
+  };
+
+  const rebuildAllWeeks = (kind: "hip" | "arm") => {
+    setSaved(false);
+    const generated = buildMonthlyPlan(
+      kind === "hip" ? "hip_fracture" : "elbow_rehab",
+      lang
+    );
+    const weekTemplate =
+      generated.weeklySchedule.find((w) => w.week === selectedWeek) ??
+      generated.weeklySchedule[0];
+    setWeeklySchedule(generated.weeklySchedule);
+    setItems(weekTemplate.items);
+    setMilestone(weekTemplate.milestone[lang]);
+    setPendingRegionPreset(null);
   };
 
   const handlePhaseChange = async (nextPhase: RehabPhase) => {
@@ -436,16 +473,45 @@ export function Therapist() {
         <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-line bg-white p-1">
           {([1, 2, 3, 4] as const).map((wk) => {
             const active = selectedWeek === wk;
+            const wkState = milestoneEval?.weeks.find((w) => w.week === wk);
+            const badgeText =
+              wkState?.status === "completed"
+                ? lang === "ml"
+                  ? "പൂർണം"
+                  : "Done"
+                : wkState?.status === "ready_to_advance"
+                ? lang === "ml"
+                  ? "തയ്യാർ"
+                  : "Ready"
+                : wkState?.status === "active"
+                ? lang === "ml"
+                  ? "സജീവം"
+                  : "Active"
+                : lang === "ml"
+                ? "ലോക്ക്"
+                : "Locked";
+            const badgeCls = active
+              ? wkState?.status === "completed" || wkState?.status === "ready_to_advance"
+                ? "text-emerald-300"
+                : "text-white/75"
+              : wkState?.status === "completed" || wkState?.status === "ready_to_advance"
+              ? "text-moss"
+              : wkState?.status === "active"
+              ? "text-amber"
+              : "text-slate/70";
             return (
               <button
                 key={wk}
                 type="button"
                 onClick={() => switchWeek(wk)}
-                className={`rounded-lg py-2 text-xs font-bold transition ${
+                className={`flex flex-col items-center justify-center rounded-lg py-1.5 text-xs font-bold transition ${
                   active ? "bg-ink text-white" : "text-slate hover:text-ink"
                 }`}
               >
-                {lang === "ml" ? `ആഴ്ച ${wk}` : `Week ${wk}`}
+                <span>{lang === "ml" ? `ആഴ്ച ${wk}` : `Week ${wk}`}</span>
+                <span className={`mt-0.5 text-[10px] font-semibold leading-none ${badgeCls}`}>
+                  {badgeText}
+                </span>
               </button>
             );
           })}
@@ -502,6 +568,34 @@ export function Therapist() {
               {lang === "ml" ? "തോൾ / കൈ" : "Arm / Elbow / Wrist"}
             </button>
           </div>
+
+          {pendingRegionPreset && (
+            <div className="space-y-2 rounded-xl border border-moss/25 bg-mossSoft/65 p-3">
+              <p className="text-xs font-semibold text-ink">
+                {lang === "ml"
+                  ? `മറ്റു ആഴ്ചകളിലും ${pendingRegionPreset === "arm" ? "തോൾ / കൈ" : "ഇടുപ്പ് / കാൽ"} പ്രോട്ടോക്കോൾ ബാധകമാക്കണോ?`
+                  : `Switch all 4 weeks (Weeks 1 to 4) to the ${
+                      pendingRegionPreset === "arm" ? "Arm / Elbow / Wrist" : "Hip / Knee / Leg"
+                    } plan?`}
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => rebuildAllWeeks(pendingRegionPreset)}
+                  className="rounded-lg bg-moss px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  {lang === "ml" ? "4 ആഴ്ചയും മാറ്റുക" : "Rebuild all 4 weeks"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingRegionPreset(null)}
+                  className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-slate"
+                >
+                  {lang === "ml" ? `ആഴ്ച ${selectedWeek} മാത്രം` : `Keep Week ${selectedWeek} only`}
+                </button>
+              </div>
+            </div>
+          )}
 
           {showAddPicker && (
             <div className="grid grid-cols-1 gap-1.5 border-t border-line pt-3">
@@ -726,8 +820,8 @@ export function Therapist() {
       <p className="text-center text-xs text-slate">
         {sessions.length}{" "}
         {lang === "ml"
-          ? "സെഷനുകൾ അവസാന 30 ദിവസത്തിൽ രേഖപ്പെടുത്തി"
-          : "sessions recorded in the last 30 days"}
+          ? "സെഷനുകൾ ഇതുവരെ രേഖപ്പെടുത്തി"
+          : "sessions recorded in this case"}
       </p>
     </main>
   );

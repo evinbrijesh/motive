@@ -1,8 +1,88 @@
 import { EXERCISES } from "../data/exercises";
 import { db } from "./db";
-import type { Lang, MonthlyWeekPlan, Plan, Session } from "../types";
+import type { ExerciseId, Lang, MonthlyWeekPlan, Plan, Session } from "../types";
 
 export type WeekStatus = "completed" | "ready_to_advance" | "active" | "locked";
+
+export function isExtensionExercise(exerciseId: ExerciseId): boolean {
+  const rule = EXERCISES[exerciseId].angle;
+  return (
+    Math.abs(rule.targetAngle - rule.restAngle) >= rule.tolerance &&
+    rule.targetAngle < rule.restAngle
+  );
+}
+
+/**
+ * Excursion in degrees moved from rest toward (or past) target.
+ * Handles both increasing flexion angles and decreasing extension-lag angles.
+ */
+export function exerciseExcursionDeg(exerciseId: ExerciseId, peakAngle: number): number {
+  const rule = EXERCISES[exerciseId].angle;
+  const span = Math.abs(rule.targetAngle - rule.restAngle);
+  if (span < rule.tolerance) return 0;
+  if (rule.targetAngle < rule.restAngle) {
+    return Math.max(0, Math.round(rule.restAngle - peakAngle));
+  }
+  return Math.max(0, Math.round(peakAngle - rule.restAngle));
+}
+
+/**
+ * Chart/UI display angle: decreasing-angle extension exercises convert raw lag
+ * into upward recovery degrees (restAngle - lag) so every chart progresses upward.
+ */
+export function displayExerciseAngle(exerciseId: ExerciseId, rawAngle: number): number {
+  const rule = EXERCISES[exerciseId].angle;
+  if (isExtensionExercise(exerciseId)) {
+    return Math.max(0, Math.round(rule.restAngle - rawAngle));
+  }
+  return Math.round(rawAngle);
+}
+
+export function displayTargetAngle(exerciseId: ExerciseId, targetOverride?: number): number {
+  const rule = EXERCISES[exerciseId].angle;
+  const t = targetOverride ?? rule.targetAngle;
+  if (isExtensionExercise(exerciseId)) {
+    return Math.max(0, Math.round(rule.restAngle - t));
+  }
+  return Math.round(t);
+}
+
+/** Normalized 0..1 completion ratio for one exercise log against target angle. */
+export function exerciseRomRatio(
+  exerciseId: ExerciseId,
+  peakAngle: number,
+  targetOverride?: number
+): number {
+  const rule = EXERCISES[exerciseId].angle;
+  const target = targetOverride ?? rule.targetAngle;
+  const span = Math.abs(target - rule.restAngle);
+  if (span < rule.tolerance) return 1;
+  const moved =
+    target < rule.restAngle ? rule.restAngle - peakAngle : peakAngle - rule.restAngle;
+  return Math.max(0, Math.min(1, moved / span));
+}
+
+export function computeOverallRomGain(sessions: Session[]): number {
+  const firstByEx = new Map<ExerciseId, number>();
+  const bestByEx = new Map<ExerciseId, number>();
+  for (const s of sessions) {
+    for (const l of s.logs) {
+      if (l.completedReps <= 0 || l.skipped) continue;
+      const rule = EXERCISES[l.exerciseId].angle;
+      if (Math.abs(rule.targetAngle - rule.restAngle) < rule.tolerance) continue;
+      const exc = exerciseExcursionDeg(l.exerciseId, l.peakAngle);
+      if (!firstByEx.has(l.exerciseId)) firstByEx.set(l.exerciseId, exc);
+      const prevBest = bestByEx.get(l.exerciseId) ?? -Infinity;
+      if (exc > prevBest) bestByEx.set(l.exerciseId, exc);
+    }
+  }
+  let maxGain = 0;
+  for (const [id, first] of firstByEx.entries()) {
+    const best = bestByEx.get(id) ?? first;
+    maxGain = Math.max(maxGain, best - first);
+  }
+  return Math.max(0, Math.round(maxGain));
+}
 
 export interface WeekMilestoneState {
   week: 1 | 2 | 3 | 4;
@@ -117,13 +197,14 @@ export function evaluateMilestones(plan: Plan, sessions: Session[]): MilestoneEv
     0
   );
 
-  // Measure real ROM progression from first to best/latest recorded dynamic peak
-  const sessionPeaks = sessions
-    .map((s) => s.logs.reduce((m, l) => Math.max(m, l.peakAngle), 0))
-    .filter((v) => v > 0);
-  const firstPeak = sessionPeaks[0] ?? 0;
-  const bestPeakAll = sessionPeaks.length ? Math.max(...sessionPeaks) : 0;
-  const romGainDeg = Math.max(0, Math.round(bestPeakAll - firstPeak));
+  // Measure real ROM progression normalized per exercise (handles both flexion & extension deficit)
+  const romGainDeg = computeOverallRomGain(sessions);
+  const allExcursions = sessions.flatMap((s) =>
+    s.logs
+      .filter((l) => l.completedReps > 0 && !l.skipped)
+      .map((l) => exerciseExcursionDeg(l.exerciseId, l.peakAngle))
+  );
+  const bestExcursionAll = allExcursions.length ? Math.max(...allExcursions) : 0;
 
   // Pain trend across recorded history
   const painFirst = sessions[0]?.painAfter ?? 0;
@@ -138,30 +219,48 @@ export function evaluateMilestones(plan: Plan, sessions: Session[]): MilestoneEv
       : "steady";
 
   const weeks: WeekMilestoneState[] = schedule.map((w) => {
-    // Target angle for this week's dynamic exercises
-    const weekExIds = new Set(w.items.map((i) => i.exerciseId));
-    const weekTargetAngle = w.items.reduce((max, item) => {
-      const target = item.targetAngle ?? EXERCISES[item.exerciseId].angle.targetAngle;
-      return Math.max(max, target);
-    }, 0);
+    const itemRatios: number[] = [];
+    let weekDynamicCount = 0;
+    let bestPeakAngle = 0;
+    let weekTargetAngle = 0;
 
-    const matchingLogs = sessions.flatMap((s) =>
-      s.logs.filter((l) => weekExIds.has(l.exerciseId) && l.completedReps > 0)
-    );
-    const bestPeakAngle = matchingLogs.length
-      ? Math.max(...matchingLogs.map((l) => l.peakAngle))
+    for (const item of w.items) {
+      const targetAngle = item.targetAngle ?? EXERCISES[item.exerciseId].angle.targetAngle;
+      const rule = EXERCISES[item.exerciseId].angle;
+      const isIso = Math.abs(targetAngle - rule.restAngle) < rule.tolerance;
+      const itemLogs = sessions.flatMap((s) =>
+        s.logs.filter((l) => l.exerciseId === item.exerciseId && l.completedReps > 0)
+      );
+
+      if (!isIso) {
+        weekDynamicCount += 1;
+        weekTargetAngle = Math.max(
+          weekTargetAngle,
+          displayTargetAngle(item.exerciseId, item.targetAngle)
+        );
+      }
+
+      if (!itemLogs.length) continue;
+
+      if (isIso) {
+        const planned = itemLogs.reduce((n, l) => n + l.plannedReps, 0);
+        const done = itemLogs.reduce((n, l) => n + l.completedReps, 0);
+        itemRatios.push(planned > 0 ? Math.min(1, done / planned) : 0);
+      } else {
+        const bestForItem = itemLogs.reduce((best, l) => {
+          const r = exerciseRomRatio(item.exerciseId, l.peakAngle, item.targetAngle);
+          return r > best.ratio
+            ? { ratio: r, disp: displayExerciseAngle(item.exerciseId, l.peakAngle) }
+            : best;
+        }, { ratio: 0, disp: 0 });
+        bestPeakAngle = Math.max(bestPeakAngle, bestForItem.disp);
+        itemRatios.push(bestForItem.ratio);
+      }
+    }
+
+    const romPct = itemRatios.length
+      ? Math.round((itemRatios.reduce((a, b) => a + b, 0) / itemRatios.length) * 100)
       : 0;
-
-    // For purely isometric weeks (targetAngle === 0), measure rep completion ratio instead
-    const totalPlannedWeek = matchingLogs.reduce((n, l) => n + l.plannedReps, 0);
-    const totalDoneWeek = matchingLogs.reduce((n, l) => n + l.completedReps, 0);
-
-    const romPct =
-      weekTargetAngle > 0
-        ? Math.min(100, Math.round((bestPeakAngle / weekTargetAngle) * 100))
-        : totalPlannedWeek > 0
-        ? Math.min(100, Math.round((totalDoneWeek / totalPlannedWeek) * 100))
-        : 0;
 
     if (w.week < activeWeek) {
       return {
@@ -218,7 +317,9 @@ export function evaluateMilestones(plan: Plan, sessions: Session[]): MilestoneEv
     );
 
     const readyToAdvance =
-      sessionsDone >= SESSIONS_PER_WEEK_TARGET && recentSafe && (romPct >= 70 || weekTargetAngle === 0);
+      sessionsDone >= SESSIONS_PER_WEEK_TARGET &&
+      recentSafe &&
+      (romPct >= 70 || weekDynamicCount === 0);
 
     return {
       week: w.week,
@@ -281,7 +382,7 @@ export function evaluateMilestones(plan: Plan, sessions: Session[]): MilestoneEv
     },
     {
       id: "rom_gain",
-      achieved: romGainDeg >= 5 || bestPeakAll >= Math.max(15, active.targetAngle * 0.8),
+      achieved: romGainDeg >= 5 || bestExcursionAll >= Math.max(15, active.targetAngle * 0.8),
       title: {
         ml: "ചലനപരിധി പുരോഗതി",
         en: "Range regained",
@@ -290,7 +391,12 @@ export function evaluateMilestones(plan: Plan, sessions: Session[]): MilestoneEv
         ml: "സന്ധിയുടെ ചലനകോൺ ലക്ഷ്യത്തിലേക്ക് അടുത്തു",
         en: "Measured joint motion progressed toward target",
       },
-      metric: romGainDeg > 0 ? `+${romGainDeg}°` : bestPeakAll > 0 ? `${bestPeakAll}°` : "0°",
+      metric:
+        romGainDeg > 0
+          ? `+${romGainDeg}°`
+          : bestExcursionAll > 0
+          ? `${bestExcursionAll}°`
+          : "0°",
     },
     {
       id: "consistent_week",
